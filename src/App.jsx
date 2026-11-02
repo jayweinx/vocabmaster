@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { BookOpen, Brain, List, Plus, ChevronRight, ChevronLeft, RotateCw, Check, X, Trash2, Edit2, Save, Languages, Award, Keyboard, Volume2, CheckCircle, History, AlertCircle, Clock, EyeOff, AlertTriangle, Square, CheckSquare, Zap, Delete, Folder, Download, Upload, Info, Search, Cloud, CloudOff, LogIn, LogOut, Copy } from 'lucide-react';
+import { BookOpen, Brain, List, Plus, ChevronRight, ChevronLeft, RotateCw, Check, X, Trash2, Edit2, Save, Languages, Award, Keyboard, Volume2, CheckCircle, History, AlertCircle, Clock, EyeOff, AlertTriangle, Square, CheckSquare, Zap, Delete, Folder, Download, Upload, Info, Search, Cloud, CloudOff, LogIn, LogOut, Copy, UserRound } from 'lucide-react';
 import TeacherLogin from './components/TeacherLogin';
+import PlayerOnboarding from './components/PlayerOnboarding';
 import SentenceBuilderQuestion from './components/SentenceBuilderQuestion';
 import VocabMazeMode from './games/VocabMazeMode';
 import VocabQuestRPG from './games/VocabQuestRPG';
@@ -9,6 +10,8 @@ import { assignQuizQuestionTypes, SENTENCE_BUILDER } from './quiz/sentenceBuilde
 import { isSupabaseConfigured } from './lib/supabase';
 import { analyseDocxFile } from './services/docxImportService';
 import { getCurrentSession, isAllowlistedTeacher, loadCloudLibrary, onAuthChange, signOutTeacher, syncCloudLibrary, validateLibrary } from './services/vocabularyService';
+import { checkPlayerIdentityAvailability, createAnonymousPlayer, loadPlayerProfile, touchPlayerLastSeen } from './services/playerService';
+import { isAnonymousPlayerSession, playerSessionRoute } from './services/playerIdentity';
 
 const normalizeAnswer = (text) => String(text || '')
           .trim()
@@ -4455,9 +4458,12 @@ const normalizeAnswer = (text) => String(text || '')
             initialLibraryRef.current = isSupabaseConfigured ? (readCloudCache() || { words: [], folders: [] }) : legacy;
           }
 
-          const [username, setUsername] = useState(() => { try { return localStorage.getItem('evm_user') || 'Student'; } catch (error) { return 'Student'; } });
-          const [showNameEditor, setShowNameEditor] = useState(false);
-          const [draftUsername, setDraftUsername] = useState(username);
+          const [playerProfile, setPlayerProfile] = useState(null);
+          const [identityStatus, setIdentityStatus] = useState(isSupabaseConfigured ? 'loading' : 'unavailable');
+          const [identityMessage, setIdentityMessage] = useState('');
+          const [showPlayerProfile, setShowPlayerProfile] = useState(false);
+          const identityStatusRef = useRef(identityStatus);
+          identityStatusRef.current = identityStatus;
           const [activeTab, setActiveTab] = useState('study');
           const [gameHubRequestVersion, setGameHubRequestVersion] = useState(0);
           const [pendingTab, setPendingTab] = useState(null);
@@ -4469,6 +4475,7 @@ const normalizeAnswer = (text) => String(text || '')
           const [cloudReady, setCloudReady] = useState(!isSupabaseConfigured);
           const [session, setSession] = useState(null);
           const [isTeacher, setIsTeacher] = useState(false);
+          const username = playerProfile?.display_name || (isTeacher ? 'Teacher' : 'Student');
           const [showTeacherLogin, setShowTeacherLogin] = useState(false);
           const [migrationDialog, setMigrationDialog] = useState(null);
           const [migrationMessage, setMigrationMessage] = useState('');
@@ -4476,6 +4483,9 @@ const normalizeAnswer = (text) => String(text || '')
           const pendingCloudWriteRef = useRef(false);
           const changeVersionRef = useRef(0);
           const cloudSyncQueueRef = useRef(Promise.resolve());
+          const identityRequestRef = useRef(0);
+          const identityCreationRef = useRef(false);
+          const resolvedAuthUserIdRef = useRef(null);
           const latestLibraryRef = useRef({ words, folders });
           latestLibraryRef.current = { words, folders };
 
@@ -4521,19 +4531,58 @@ const normalizeAnswer = (text) => String(text || '')
           }, []);
 
           const applySession = useCallback(async (nextSession) => {
+            const request = ++identityRequestRef.current;
+            setIdentityStatus('loading');
             setSession(nextSession || null);
-            if (!nextSession?.user) {
-              setIsTeacher(false);
-              return false;
-            }
             try {
-              const allowed = await isAllowlistedTeacher(nextSession.user.id);
-              setIsTeacher(allowed);
-              if (!allowed) setCloudMessage('This account is signed in but is not in the teacher allowlist.');
-              return allowed;
-            } catch (error) {
+              if (nextSession?.user) {
+                const allowed = await isAllowlistedTeacher(nextSession.user.id);
+                if (request !== identityRequestRef.current) return false;
+                if (allowed) {
+                  resolvedAuthUserIdRef.current = nextSession.user.id;
+                  setIsTeacher(true);
+                  setPlayerProfile(null);
+                  setIdentityStatus('teacher');
+                  setIdentityMessage('');
+                  return true;
+                }
+                setCloudMessage('This account is signed in but is not in the teacher allowlist.');
+              }
+              if (request !== identityRequestRef.current) return false;
               setIsTeacher(false);
-              setCloudMessage(error.message);
+              const readiness = await checkPlayerIdentityAvailability();
+              if (request !== identityRequestRef.current) return false;
+              if (!readiness.available) {
+                resolvedAuthUserIdRef.current = nextSession?.user?.id || null;
+                setPlayerProfile(null);
+                setIdentityMessage(readiness.reason);
+                setIdentityStatus('unavailable');
+                return false;
+              }
+              if (isAnonymousPlayerSession(nextSession)) {
+                const profile = await loadPlayerProfile(nextSession.user.id);
+                if (request !== identityRequestRef.current) return false;
+                if (playerSessionRoute({ session: nextSession, isTeacher: false, profile, identityAvailable: true }) === 'player') {
+                  resolvedAuthUserIdRef.current = nextSession.user.id;
+                  setPlayerProfile(profile);
+                  setIdentityMessage('');
+                  setIdentityStatus('player');
+                  void touchPlayerLastSeen().catch(() => undefined);
+                  return false;
+                }
+              }
+              setPlayerProfile(null);
+              resolvedAuthUserIdRef.current = nextSession?.user?.id || null;
+              setIdentityMessage('');
+              setIdentityStatus('onboarding');
+              return false;
+            } catch (error) {
+              if (request === identityRequestRef.current) {
+                setIsTeacher(false);
+                setPlayerProfile(null);
+                setIdentityMessage(error.message || 'Could not load player identity.');
+                setIdentityStatus('error');
+              }
               return false;
             }
           }, []);
@@ -4541,8 +4590,19 @@ const normalizeAnswer = (text) => String(text || '')
           useEffect(() => {
             if (!isSupabaseConfigured) return undefined;
             reloadCloudLibrary();
-            getCurrentSession().then(applySession).catch(error => setCloudMessage(error.message));
-            return onAuthChange(applySession);
+            getCurrentSession().then(applySession).catch(error => {
+              setIdentityMessage(error.message);
+              setIdentityStatus('error');
+            });
+            return onAuthChange((nextSession, event) => {
+              if (event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED') return;
+              window.setTimeout(() => {
+                if (identityCreationRef.current) return;
+                if (resolvedAuthUserIdRef.current === (nextSession?.user?.id || null) &&
+                    (identityStatusRef.current === 'teacher' || identityStatusRef.current === 'player')) return;
+                void applySession(nextSession);
+              }, 0);
+            });
           }, [applySession, reloadCloudLibrary]);
 
           useEffect(() => {
@@ -4589,22 +4649,6 @@ const normalizeAnswer = (text) => String(text || '')
             if (changedFolders) setFolders(migrated.folders);
             if (changedWords) setWords(migrated.words);
           }, [words, folders]);
-
-          useEffect(() => {
-            try { localStorage.setItem('evm_user', username); } catch (error) { console.warn('Unable to save student name.', error); }
-            setDraftUsername(username);
-          }, [username]);
-
-          const openNameEditor = () => {
-            setDraftUsername(username);
-            setShowNameEditor(true);
-          };
-
-          const saveStudentName = () => {
-            const cleaned = draftUsername.trim().replace(/\s+/g, ' ');
-            setUsername(cleaned || 'Student');
-            setShowNameEditor(false);
-          };
 
           const sharedFolderParam = useMemo(() => {
             const requestedId = new URLSearchParams(window.location.search).get('folder');
@@ -4659,10 +4703,9 @@ const normalizeAnswer = (text) => String(text || '')
                 pendingCloudWriteRef.current = false;
               }
               await signOutTeacher();
-              setIsTeacher(false);
-              setSession(null);
+              await applySession(null);
               if (activeTab === 'add' || activeTab === 'list') setActiveTab('study');
-              setCloudMessage('Signed out. Student mode is active.');
+              setCloudMessage('Signed out.');
             } catch (error) {
               setCloudStatus('error');
               setCloudMessage(error.message);
@@ -4677,14 +4720,15 @@ const normalizeAnswer = (text) => String(text || '')
             )
           );
 
-          const StudentNameButton = ({ mobile = false }) => (
+          const PlayerIdentityButton = ({ mobile = false }) => (
             <button
               type="button"
-              onClick={openNameEditor}
+              onClick={() => playerProfile && setShowPlayerProfile(true)}
+              disabled={!playerProfile}
               className={`${mobile ? 'text-xs bg-indigo-500 text-white px-3 py-1.5 rounded-full' : 'mt-5 w-full bg-white/15 hover:bg-white/25 text-white px-4 py-3 rounded-2xl'} font-black flex items-center justify-center gap-2 transition-colors`}
-              title="Edit student name"
+              title={playerProfile ? 'View player profile' : isTeacher ? 'Teacher account' : 'Player profile unavailable'}
             >
-              <span className={mobile ? "text-xs" : "text-base"}>✎</span>
+              <UserRound size={mobile ? 14 : 19} />
               <span className="truncate max-w-[130px]">{username || 'Student'}</span>
             </button>
           );
@@ -4713,13 +4757,57 @@ const normalizeAnswer = (text) => String(text || '')
             </button>
           );
 
+          const createPlayer = async (name) => {
+            identityCreationRef.current = true;
+            try {
+              const result = await createAnonymousPlayer(name);
+              ++identityRequestRef.current;
+              resolvedAuthUserIdRef.current = result.session.user.id;
+              setSession(result.session);
+              setIsTeacher(false);
+              setPlayerProfile(result.profile);
+              setIdentityMessage('');
+              setIdentityStatus('player');
+            } catch (error) {
+              const currentSession = await getCurrentSession().catch(() => null);
+              setSession(currentSession);
+              throw error;
+            } finally {
+              identityCreationRef.current = false;
+            }
+          };
+
+          const teacherLogin = (
+            showTeacherLogin && <TeacherLogin hasAnonymousPlayer={isAnonymousPlayerSession(session)} onClose={() => setShowTeacherLogin(false)} onSignedIn={async (nextSession) => {
+              const allowed = await isAllowlistedTeacher(nextSession?.user?.id);
+              if (!allowed) throw new Error('This account is not in the teacher allowlist.');
+              void applySession(nextSession);
+              setShowTeacherLogin(false);
+            }} />
+          );
+
+          if (identityStatus === 'loading') return (
+            <main className="flex min-h-[100dvh] items-center justify-center bg-indigo-50 p-6 text-center">
+              <div><RotateCw size={44} className="mx-auto mb-5 animate-spin text-indigo-500" /><h1 className="text-2xl font-black text-gray-800">Opening Vocab Master</h1><p className="mt-2 text-sm text-gray-500">Checking your player session…</p></div>
+            </main>
+          );
+          if (identityStatus === 'error') return (
+            <main className="flex min-h-[100dvh] items-center justify-center bg-indigo-50 p-4">
+              <div className="w-full max-w-md rounded-3xl bg-white p-7 text-center shadow-xl"><AlertCircle size={42} className="mx-auto mb-4 text-amber-500" /><h1 className="text-2xl font-black">Could not open player identity</h1><p role="alert" className="my-4 text-sm text-gray-600">{identityMessage}</p><button onClick={() => { getCurrentSession().then(applySession).catch(error => setIdentityMessage(error.message)); }} className="w-full rounded-2xl bg-indigo-600 py-4 font-black text-white">Retry</button><button onClick={() => setShowTeacherLogin(true)} className="mt-3 w-full rounded-2xl py-3 font-bold text-indigo-600">Teacher Login</button></div>
+              {teacherLogin}
+            </main>
+          );
+          if (identityStatus === 'onboarding') return (
+            <div className="relative min-h-[100dvh]"><PlayerOnboarding onCreate={createPlayer} onTeacherLogin={() => setShowTeacherLogin(true)} blockedByAccount={Boolean(session?.user && !isAnonymousPlayerSession(session))} onSwitchToStudent={async () => { try { await signOutTeacher(); await applySession(null); } catch (error) { setIdentityMessage(error.message); setIdentityStatus('error'); } }} />{teacherLogin}</div>
+          );
+
           return (
             <div className="app-shell h-[100dvh] w-full flex flex-col md:flex-row overflow-hidden bg-gray-50">
               <aside className="hidden md:flex flex-col w-72 bg-white border-r shadow-xl z-20 shrink-0">
                 <div className="p-8 bg-indigo-600 text-white text-center">
                   <Languages size={40} className="mx-auto mb-4" />
                   <h1 className="text-xl font-black leading-tight uppercase tracking-tighter">Vocab Master</h1>
-                  <StudentNameButton />
+                  <PlayerIdentityButton />
                   <TeacherAccessButton />
                 </div>
                 <div className="flex-1 overflow-y-auto custom-scrollbar">
@@ -4734,7 +4822,7 @@ const normalizeAnswer = (text) => String(text || '')
               <main className="flex-1 min-h-0 relative flex flex-col overflow-hidden">
                 <header className="md:hidden bg-indigo-600 text-white p-4 text-center font-black flex justify-between items-center">
                     <span className="text-lg uppercase tracking-tighter">Vocab Master</span>
-                    <div className="flex items-center gap-2"><StudentNameButton mobile /><TeacherAccessButton mobile /></div>
+                    <div className="flex items-center gap-2"><PlayerIdentityButton mobile /><TeacherAccessButton mobile /></div>
                 </header>
 
                 <div className={`shrink-0 border-b px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-between gap-2 ${cloudStatus === 'error' || cloudStatus === 'unconfigured' ? 'border-amber-100 bg-amber-50 text-amber-700' : cloudStatus === 'saving' || cloudStatus === 'loading' ? 'border-indigo-100 bg-indigo-50 text-indigo-700' : 'border-emerald-100 bg-emerald-50 text-emerald-700'}`}>
@@ -4744,6 +4832,7 @@ const normalizeAnswer = (text) => String(text || '')
                     {isTeacher && <button onClick={prepareLocalMigration} className="rounded-lg bg-white px-3 py-1 text-indigo-600 shadow-sm">Publish Local Library to Cloud</button>}
                   </span>
                 </div>
+                {identityStatus === 'unavailable' && <div role="status" className="shrink-0 border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-800">{identityMessage || 'Player identity setup is pending. Study and games remain available.'}</div>}
 
                 <div className="flex-1 overflow-auto relative">
                     {cloudStatus === 'loading' && !cloudReady ? (
@@ -4765,7 +4854,7 @@ const normalizeAnswer = (text) => String(text || '')
                     {isTeacher && <><NavButton id="add" icon={Plus} label="Add" /><NavButton id="list" icon={List} label="Manage" /></>}
                 </nav>
 
-                {showTeacherLogin && <TeacherLogin onClose={() => setShowTeacherLogin(false)} onSignedIn={async (nextSession) => { await applySession(nextSession); setShowTeacherLogin(false); }} />}
+                {teacherLogin}
 
                 {migrationDialog && (
                   <div className="absolute inset-0 z-[145] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
@@ -4781,27 +4870,9 @@ const normalizeAnswer = (text) => String(text || '')
 
                 {migrationMessage && <div className="absolute bottom-24 left-1/2 z-[130] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 rounded-2xl bg-gray-900 p-4 text-center text-sm font-bold text-white shadow-xl md:bottom-6">{migrationMessage}<button onClick={() => setMigrationMessage('')} className="ml-3 underline">Dismiss</button></div>}
 
-                {showNameEditor && (
-                  <div className="absolute inset-0 z-[120] flex items-center justify-center bg-black/50 backdrop-blur-sm animate-in fade-in p-4">
-                      <div className="bg-white p-6 md:p-8 rounded-3xl shadow-2xl text-center max-w-sm w-full border-2 border-gray-100">
-                          <div className="w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center mx-auto mb-5">
-                              <span className="text-3xl text-indigo-600">✎</span>
-                          </div>
-                          <h3 className="text-2xl font-black text-gray-800 mb-2">Edit Student Name</h3>
-                          <p className="text-gray-500 mb-5 text-sm font-medium">This name will appear on screenshots and result pages.</p>
-                          <input
-                              value={draftUsername}
-                              onChange={(e) => setDraftUsername(e.target.value.slice(0, 30))}
-                              onKeyDown={(e) => { if (e.key === 'Enter') saveStudentName(); }}
-                              autoFocus
-                              className="w-full px-4 py-4 bg-gray-50 border-2 border-gray-200 focus:border-indigo-500 outline-none rounded-2xl text-center text-xl font-black text-gray-800 mb-5"
-                              placeholder="Student name"
-                          />
-                          <div className="flex gap-4 w-full">
-                              <button onClick={() => setShowNameEditor(false)} className="flex-1 bg-gray-100 text-gray-600 font-bold py-4 rounded-xl hover:bg-gray-200 transition-all">Cancel</button>
-                              <button onClick={saveStudentName} className="flex-1 bg-indigo-600 text-white font-bold py-4 rounded-xl shadow-lg hover:bg-indigo-700 transition-all">Save</button>
-                          </div>
-                      </div>
+                {showPlayerProfile && playerProfile && (
+                  <div className="absolute inset-0 z-[120] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+                    <div className="w-full max-w-sm rounded-3xl bg-white p-7 text-center shadow-2xl"><UserRound size={42} className="mx-auto mb-4 text-indigo-600" /><h2 className="text-2xl font-black text-gray-800">Player Profile</h2><p className="my-5 break-words rounded-2xl bg-indigo-50 p-4 text-xl font-black text-indigo-700">{playerProfile.display_name}</p><p className="mb-5 text-sm text-gray-500">Your player name is locked. Use this browser to keep your anonymous player account.</p><button onClick={() => setShowPlayerProfile(false)} className="w-full rounded-2xl bg-indigo-600 py-4 font-black text-white">Close</button></div>
                   </div>
                 )}
 

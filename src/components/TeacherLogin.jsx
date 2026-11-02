@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { LockKeyhole, X } from 'lucide-react';
 import { signInTeacher } from '../services/vocabularyService';
 
-export default function TeacherLogin({ onClose, onSignedIn }) {
+export default function TeacherLogin({ onClose, onSignedIn, hasAnonymousPlayer = false }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -33,6 +33,7 @@ export default function TeacherLogin({ onClose, onSignedIn }) {
           <button type="button" onClick={onClose} className="rounded-xl p-2 text-gray-400 hover:bg-gray-100" aria-label="Close teacher login"><X size={20} /></button>
         </div>
         <label className="mb-1 block text-xs font-black uppercase tracking-widest text-gray-400">Email</label>
+        {hasAnonymousPlayer && <p className="mb-4 rounded-xl bg-amber-50 p-3 text-xs font-bold leading-relaxed text-amber-800">Teacher login in this browser replaces this anonymous player session. Use a separate browser to keep this player profile accessible.</p>}
         <input type="email" required autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} className="mb-4 w-full rounded-2xl border-2 border-gray-100 bg-gray-50 p-4 outline-none focus:border-indigo-500" />
         <label className="mb-1 block text-xs font-black uppercase tracking-widest text-gray-400">Password</label>
         <input type="password" required autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="mb-4 w-full rounded-2xl border-2 border-gray-100 bg-gray-50 p-4 outline-none focus:border-indigo-500" />
