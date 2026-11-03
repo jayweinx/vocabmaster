@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { BookOpen, Brain, List, Plus, ChevronRight, ChevronLeft, RotateCw, Check, X, Trash2, Edit2, Save, Languages, Award, Keyboard, Volume2, CheckCircle, History, AlertCircle, Clock, EyeOff, AlertTriangle, Square, CheckSquare, Zap, Delete, Folder, Download, Upload, Info, Search, Cloud, CloudOff, LogIn, LogOut, Copy, UserRound } from 'lucide-react';
 import TeacherLogin from './components/TeacherLogin';
 import PlayerOnboarding from './components/PlayerOnboarding';
+import { LearningXpToast, SessionXpLine } from './components/LearningXpBadge';
 import SentenceBuilderQuestion from './components/SentenceBuilderQuestion';
 import VocabMazeMode from './games/VocabMazeMode';
 import VocabQuestRPG from './games/VocabQuestRPG';
@@ -12,6 +13,8 @@ import { analyseDocxFile } from './services/docxImportService';
 import { getCurrentSession, isAllowlistedTeacher, loadCloudLibrary, onAuthChange, signOutTeacher, syncCloudLibrary, validateLibrary } from './services/vocabularyService';
 import { checkPlayerIdentityAvailability, createAnonymousPlayer, loadPlayerProfile, touchPlayerLastSeen } from './services/playerService';
 import { isAnonymousPlayerSession, playerSessionRoute } from './services/playerIdentity';
+import { flushPendingLearningAttempts, getMyXpSummary } from './services/learningXpService';
+import useLearningXp from './hooks/useLearningXp';
 
 const normalizeAnswer = (text) => String(text || '')
           .trim()
@@ -1346,7 +1349,7 @@ const normalizeAnswer = (text) => String(text || '')
           );
         }
 
-        function QuizMode({ words, folders, setIsDirty, username }) {
+        function QuizMode({ words, folders, setIsDirty, username, playerId }) {
           const [phase, setPhase] = useState('category'); 
           const [selectedCategories, setSelectedCategories] = useState([]);
           const [currentQ, setCurrentQ] = useState(0);
@@ -1358,6 +1361,8 @@ const normalizeAnswer = (text) => String(text || '')
           const [questionTypes, setQuestionTypes] = useState([]);
           const [sentenceFeedback, setSentenceFeedback] = useState(null);
           const advanceTimer = useRef(null);
+          const answeredQuestions = useRef(new Set());
+          const { sessionXp, feedback: xpFeedback, recordAnswer, resetSessionXp } = useLearningXp(playerId, 'quiz');
 
           const cancelPendingAdvance = () => {
             if (advanceTimer.current) clearTimeout(advanceTimer.current);
@@ -1366,6 +1371,8 @@ const normalizeAnswer = (text) => String(text || '')
 
           const resetQuizToCategory = () => {
             cancelPendingAdvance();
+            answeredQuestions.current.clear();
+            resetSessionXp();
             setShowQuitConfirm(false);
             setSelectedCategories([]);
             setActiveWords([]);
@@ -1415,18 +1422,22 @@ const normalizeAnswer = (text) => String(text || '')
           };
 
           const handleAnswer = (opt) => {
-            if (selectedOption) return;
+            if (selectedOption || answeredQuestions.current.has(currentQ)) return;
+            answeredQuestions.current.add(currentQ);
             setSelectedOption(opt);
             const correct = opt.id === activeWords[currentQ].id;
             setIsCorrect(correct);
+            recordAnswer(activeWords[currentQ].id, correct);
             if (correct) { setScore(s => s + 1); playSoundEffect('correct'); }
             else playSoundEffect('wrong');
             advanceQuestion(1500);
           };
 
           const handleSentenceCheck = (correct) => {
-            if (sentenceFeedback !== null) return;
+            if (sentenceFeedback !== null || answeredQuestions.current.has(currentQ)) return;
+            answeredQuestions.current.add(currentQ);
             setSentenceFeedback(correct);
+            recordAnswer(activeWords[currentQ].id, correct);
             if (correct) {
               setScore(s => s + 1);
               playSoundEffect('correct');
@@ -1439,6 +1450,8 @@ const normalizeAnswer = (text) => String(text || '')
           if (phase === 'category') return <CategorySelectionScreen words={words} folders={folders} title="Quiz: Category" onSelect={(folderIds) => { setSelectedCategories(folderIds); setPhase('setup'); }} />;
           if (phase === 'setup') return <WordSelectionScreen words={words} folders={folders} selectedFolderIds={selectedCategories} title="Select Words" onBack={resetQuizToCategory} onStart={(sw) => {
               const shuffled = shuffleArray(sw);
+              answeredQuestions.current.clear();
+              resetSessionXp();
               setActiveWords(shuffled); 
               
               setQuestionTypes(assignQuizQuestionTypes(shuffled));
@@ -1467,6 +1480,7 @@ const normalizeAnswer = (text) => String(text || '')
                       {isPerfect && <p className="text-lg md:text-xl font-black text-emerald-600 mb-3">You got everything correct!</p>}
                       <div className="mb-3 px-4 py-2 bg-indigo-50 border border-indigo-100 text-indigo-700 rounded-full text-sm font-black">Student: {username || 'Student'}</div>
                       <p className="text-2xl font-bold text-indigo-600 mb-8">Score: {score} / {activeWords.length}</p>
+                      {playerId && <SessionXpLine amount={sessionXp} className="mb-5" />}
                       <button onClick={resetQuizToCategory} className="px-10 py-4 bg-indigo-600 text-white rounded-2xl font-bold shadow-lg hover:bg-indigo-700 transition-colors">New Quiz</button>
                   </div>
               </div>
@@ -1478,6 +1492,7 @@ const normalizeAnswer = (text) => String(text || '')
 
           return (
             <div className={qType === SENTENCE_BUILDER ? 'min-h-full max-w-4xl mx-auto w-full p-3 md:p-8 relative pb-safe' : 'h-full flex flex-col max-w-2xl mx-auto p-3 md:p-8 relative overflow-hidden pb-safe'}>
+                <LearningXpToast feedback={xpFeedback} />
                 {showQuitConfirm && (
                     <div className="absolute inset-0 z-50 bg-white/95 backdrop-blur-sm flex flex-col items-center justify-center p-8 animate-in fade-in rounded-2xl">
                         <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mb-4">
@@ -1671,7 +1686,7 @@ const normalizeAnswer = (text) => String(text || '')
           );
         };
 
-        function SpellingMode({ words, folders, setIsDirty, username }) {
+        function SpellingMode({ words, folders, setIsDirty, username, playerId }) {
           const [phase, setPhase] = useState('category');
           const [selectedCategories, setSelectedCategories] = useState([]);
           const [activeWords, setActiveWords] = useState([]);
@@ -1684,6 +1699,8 @@ const normalizeAnswer = (text) => String(text || '')
           const [finalTime, setFinalTime] = useState("0:00");
           const [showQuitConfirm, setShowQuitConfirm] = useState(false);
           const inputDisplayRef = useRef(null);
+          const submitted = useRef(false);
+          const { sessionXp, feedback: xpFeedback, recordAnswer, resetSessionXp } = useLearningXp(playerId, 'spelling');
 
           useEffect(() => {
             if (setIsDirty) setIsDirty(phase === 'playing');
@@ -1703,6 +1720,8 @@ const normalizeAnswer = (text) => String(text || '')
           }, [isTimerRunning, phase]);
 
           const handleStart = (selected) => {
+              submitted.current = false;
+              resetSessionXp();
               setActiveWords(shuffleArray(selected));
               setCurrentIndex(0);
               setUserAnswers({});
@@ -1734,6 +1753,13 @@ const normalizeAnswer = (text) => String(text || '')
           };
 
           const confirmSubmit = () => {
+            if (submitted.current) return;
+            submitted.current = true;
+            const completedAnswers = { ...userAnswers, [currentIndex]: userInput };
+            setUserAnswers(completedAnswers);
+            activeWords.forEach((word, idx) => {
+              recordAnswer(word.id, normalizeAnswer(completedAnswers[idx] || '') === normalizeAnswer(word.word));
+            });
             setIsTimerRunning(false);
             const formattedTime = formatTime(timer);
             setFinalTime(formattedTime);
@@ -1776,6 +1802,8 @@ const normalizeAnswer = (text) => String(text || '')
                               You answered <span className={isPerfect ? "text-green-600" : "text-indigo-600"}>{finalScore}</span> out of {activeWords.length} correctly.
                           </p>
                           <div className="mb-3 px-4 py-2 bg-indigo-50 border border-indigo-100 text-indigo-700 rounded-full text-sm font-black">Student: {username || 'Student'}</div>
+                          {playerId && <SessionXpLine amount={sessionXp} className="mb-3" />}
+                          <LearningXpToast feedback={xpFeedback} />
                           <p className="text-gray-500 mb-8 font-bold"><Clock size={16} className="inline mr-1" />{finalTime}</p>
 
                           {!isPerfect && (
@@ -1826,6 +1854,8 @@ const normalizeAnswer = (text) => String(text || '')
                                   <div className="bg-indigo-50 border-2 border-indigo-100 p-6 rounded-3xl mb-2">
                                       <p className="text-indigo-800 font-bold text-lg mb-4">You didn't get all correct. Try again to achieve 100%!</p>
                                       <button onClick={() => {
+                                          submitted.current = false;
+                                          resetSessionXp();
                                           setActiveWords(shuffleArray(activeWords));
                                           setCurrentIndex(0);
                                           setUserAnswers({});
@@ -1943,7 +1973,7 @@ const normalizeAnswer = (text) => String(text || '')
           );
         }
 
-        function GameHubMode({ words, folders, setIsDirty, username, hubRequestVersion }) {
+        function GameHubMode({ words, folders, setIsDirty, username, playerId, hubRequestVersion }) {
           const [selectedGame, setSelectedGame] = useState('hub');
 
           useEffect(() => {
@@ -1957,11 +1987,11 @@ const normalizeAnswer = (text) => String(text || '')
           };
 
           if (selectedGame === 'quest') {
-            return <VocabQuestRPG words={words} folders={folders} setIsDirty={setIsDirty} username={username} onBackToGames={returnToHub} CategorySelectionScreen={CategorySelectionScreen} WordSelectionScreen={WordSelectionScreen} />;
+            return <VocabQuestRPG words={words} folders={folders} setIsDirty={setIsDirty} username={username} playerId={playerId} onBackToGames={returnToHub} CategorySelectionScreen={CategorySelectionScreen} WordSelectionScreen={WordSelectionScreen} />;
           }
 
           if (selectedGame === 'maze') {
-            return <VocabMazeMode words={words} folders={folders} setIsDirty={setIsDirty} username={username} onBackToGames={returnToHub} />;
+            return <VocabMazeMode words={words} folders={folders} setIsDirty={setIsDirty} username={username} playerId={playerId} onBackToGames={returnToHub} />;
           }
 
           const games = [
@@ -4462,6 +4492,8 @@ const normalizeAnswer = (text) => String(text || '')
           const [identityStatus, setIdentityStatus] = useState(isSupabaseConfigured ? 'loading' : 'unavailable');
           const [identityMessage, setIdentityMessage] = useState('');
           const [showPlayerProfile, setShowPlayerProfile] = useState(false);
+          const [xpSummary, setXpSummary] = useState(null);
+          const [xpSummaryError, setXpSummaryError] = useState('');
           const identityStatusRef = useRef(identityStatus);
           identityStatusRef.current = identityStatus;
           const [activeTab, setActiveTab] = useState('study');
@@ -4604,6 +4636,36 @@ const normalizeAnswer = (text) => String(text || '')
               }, 0);
             });
           }, [applySession, reloadCloudLibrary]);
+
+          useEffect(() => {
+            const playerId = playerProfile?.user_id;
+            if (!playerId) return undefined;
+            const retry = () => { void flushPendingLearningAttempts(playerId).catch(() => undefined); };
+            retry();
+            window.addEventListener('online', retry);
+            return () => window.removeEventListener('online', retry);
+          }, [playerProfile?.user_id]);
+
+          useEffect(() => {
+            const playerId = playerProfile?.user_id;
+            if (!showPlayerProfile || !playerId) return undefined;
+            let active = true;
+            const refresh = () => {
+              void getMyXpSummary(playerId).then(summary => {
+                if (active) { setXpSummary(summary); setXpSummaryError(''); }
+              }).catch(error => {
+                if (active) { setXpSummary(null); setXpSummaryError(error.message); }
+              });
+            };
+            setXpSummary(null);
+            setXpSummaryError('');
+            refresh();
+            window.addEventListener('vocabmaster-xp-updated', refresh);
+            return () => {
+              active = false;
+              window.removeEventListener('vocabmaster-xp-updated', refresh);
+            };
+          }, [showPlayerProfile, playerProfile?.user_id]);
 
           useEffect(() => {
             try {
@@ -4839,9 +4901,9 @@ const normalizeAnswer = (text) => String(text || '')
                       <div className="flex h-full flex-col items-center justify-center p-8 text-center"><RotateCw size={46} className="mb-4 animate-spin text-indigo-400" /><h2 className="text-2xl font-black text-gray-800">Loading shared library</h2><p className="mt-2 font-medium text-gray-400">Connecting to the teacher's vocabulary collection…</p></div>
                     ) : <>
                       {activeTab === 'study' && <StudyMode words={words} folders={folders} initialFolderId={sharedFolderParam} />}
-                      {activeTab === 'quiz' && <QuizMode words={words} folders={folders} setIsDirty={setIsCurrentTabDirty} username={username} />}
-                      {activeTab === 'spelling' && <SpellingMode words={words} folders={folders} setIsDirty={setIsCurrentTabDirty} username={username} />}
-                      {activeTab === 'adventure' && <GameHubMode words={words} folders={folders} setIsDirty={setIsCurrentTabDirty} username={username} hubRequestVersion={gameHubRequestVersion} />}
+                      {activeTab === 'quiz' && <QuizMode words={words} folders={folders} setIsDirty={setIsCurrentTabDirty} username={username} playerId={playerProfile?.user_id} />}
+                      {activeTab === 'spelling' && <SpellingMode words={words} folders={folders} setIsDirty={setIsCurrentTabDirty} username={username} playerId={playerProfile?.user_id} />}
+                      {activeTab === 'adventure' && <GameHubMode words={words} folders={folders} setIsDirty={setIsCurrentTabDirty} username={username} playerId={playerProfile?.user_id} hubRequestVersion={gameHubRequestVersion} />}
                       {isTeacher && activeTab === 'add' && <AddMode words={words} setWords={setWords} folders={folders} setFolders={setFolders} setActiveTab={setActiveTab} />}
                       {isTeacher && activeTab === 'list' && <ListMode words={words} setWords={setWords} folders={folders} setFolders={setFolders} />}
                     </>}
@@ -4872,7 +4934,7 @@ const normalizeAnswer = (text) => String(text || '')
 
                 {showPlayerProfile && playerProfile && (
                   <div className="absolute inset-0 z-[120] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-                    <div className="w-full max-w-sm rounded-3xl bg-white p-7 text-center shadow-2xl"><UserRound size={42} className="mx-auto mb-4 text-indigo-600" /><h2 className="text-2xl font-black text-gray-800">Player Profile</h2><p className="my-5 break-words rounded-2xl bg-indigo-50 p-4 text-xl font-black text-indigo-700">{playerProfile.display_name}</p><p className="mb-5 text-sm text-gray-500">Your player name is locked. Use this browser to keep your anonymous player account.</p><button onClick={() => setShowPlayerProfile(false)} className="w-full rounded-2xl bg-indigo-600 py-4 font-black text-white">Close</button></div>
+                    <div className="w-full max-w-sm rounded-3xl bg-white p-7 text-center shadow-2xl"><UserRound size={42} className="mx-auto mb-4 text-indigo-600" /><h2 className="text-2xl font-black text-gray-800">Player Profile</h2><p className="my-5 break-words rounded-2xl bg-indigo-50 p-4 text-xl font-black text-indigo-700">{playerProfile.display_name}</p>{xpSummary ? <div className="mb-5 grid grid-cols-2 gap-2 text-left"><div className="rounded-2xl bg-amber-50 p-4"><p className="text-xs font-bold text-amber-700">This Week</p><p className="text-xl font-black text-amber-900">⭐ {xpSummary.weekly_xp} XP</p></div><div className="rounded-2xl bg-indigo-50 p-4"><p className="text-xs font-bold text-indigo-600">Unique Words</p><p className="text-xl font-black text-indigo-900">{xpSummary.unique_vocab_credited}</p></div></div> : <p className="mb-5 text-xs font-bold text-gray-500">{xpSummaryError ? 'Learning XP is temporarily unavailable.' : 'Loading learning XP…'}</p>}<p className="mb-5 text-sm text-gray-500">Your player name is locked. Use this browser to keep your anonymous player account.</p><button onClick={() => setShowPlayerProfile(false)} className="w-full rounded-2xl bg-indigo-600 py-4 font-black text-white">Close</button></div>
                   </div>
                 )}
 

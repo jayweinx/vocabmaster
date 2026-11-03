@@ -49,11 +49,11 @@ export default function RPGChallengeModal({ challenge, words, onDone, onListen }
     };
   }, [challenge.mode, onListen, target.word]);
 
-  const finish = (correct) => {
+  const finish = (correct, answerDetails) => {
     if (finished) return;
     setFinished(true);
     setFeedback(correct);
-    timerRef.current = setTimeout(() => onDone(correct), correct ? 1100 : 1900);
+    timerRef.current = setTimeout(() => onDone(correct, answerDetails), correct ? 1100 : 1900);
   };
   const optionText = (word) => challenge.mode === 'MEANING_TO_WORD' ? word.word : [word.meaning, word.mandarin].filter(Boolean).join(' · ');
 
@@ -91,7 +91,7 @@ export default function RPGChallengeModal({ challenge, words, onDone, onListen }
                 {matchMeanings.map((meaning) => <option key={meaning.id} value={meaning.id}>{meaning.meaning} {meaning.mandarin && `· ${meaning.mandarin}`}</option>)}
               </select>
             </label>)}
-            <button type="button" disabled={finished || Object.keys(matches).length !== pairWords.length} onClick={() => finish(pairWords.every((word) => matches[word.id] === word.id))} className="min-h-12 w-full rounded-2xl bg-indigo-600 p-3 font-black text-white shadow-lg hover:bg-indigo-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300 disabled:cursor-not-allowed disabled:opacity-40">Check matches</button>
+            <button type="button" disabled={finished || Object.keys(matches).length !== pairWords.length} onClick={() => { const details = pairWords.map(word => ({ wordId: word.id, correct: matches[word.id] === word.id })); finish(details.every(item => item.correct), details); }} className="min-h-12 w-full rounded-2xl bg-indigo-600 p-3 font-black text-white shadow-lg hover:bg-indigo-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300 disabled:cursor-not-allowed disabled:opacity-40">Check matches</button>
           </div> : <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
             {options.map((word) => {
               const chosen = selected === word.id;

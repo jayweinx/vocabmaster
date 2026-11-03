@@ -6,6 +6,8 @@ import { RPGHud, RPGInteractionButton, RPGNotice } from './rpg/RPGHud';
 import RPGMap from './rpg/RPGMap';
 import RPGMapSelector from './rpg/RPGMapSelector';
 import RPGResultScreen from './rpg/RPGResultScreen';
+import { LearningXpToast } from '../components/LearningXpBadge';
+import useLearningXp from '../hooks/useLearningXp';
 import VirtualJoystick from './rpg/VirtualJoystick';
 import {
   cameraFor,
@@ -53,6 +55,7 @@ export default function VocabQuestRPG({
   words,
   folders,
   username,
+  playerId,
   setIsDirty,
   onBackToGames,
   CategorySelectionScreen,
@@ -76,6 +79,8 @@ export default function VocabQuestRPG({
   const areaRef = useRef(null);
   const keys = useRef(new Set());
   const interactRef = useRef(() => {});
+  const answeredChallenge = useRef(null);
+  const { sessionXp, feedback: xpFeedback, recordAnswer, resetSessionXp } = useLearningXp(playerId, 'rpg');
 
   const mapTheme = getRpgMapTheme(mapThemeId);
   const normal = encounters.filter((item) => !item.special);
@@ -201,6 +206,8 @@ export default function VocabQuestRPG({
   };
 
   const startAdventure = (id = mapThemeId, items = selectedWords) => {
+    resetSessionXp();
+    answeredChallenge.current = null;
     const theme = persistRpgMapTheme(id, typeof window === 'undefined' ? null : window.localStorage);
     const selected = usable(items);
     const levelNormals = selected.slice(0, Math.min(12, selected.length)).map((word, index) => ({
@@ -266,8 +273,12 @@ export default function VocabQuestRPG({
   }, [challenge, nearest, bossNear, encounters, selectedWords]);
   interactRef.current = interact;
 
-  const onChallengeDone = (correct) => {
+  const onChallengeDone = (correct, answerDetails) => {
     const current = challenge;
+    if (!current || answeredChallenge.current === current) return;
+    answeredChallenge.current = current;
+    const details = answerDetails?.length ? answerDetails : [{ wordId: current.word?.id, correct }];
+    details.forEach(({ wordId, correct: itemCorrect }) => recordAnswer(wordId, Boolean(itemCorrect)));
     const nextStats = nextRpgStats(stats, {
       correct,
       recovered: Boolean(current.retry),
@@ -371,18 +382,21 @@ export default function VocabQuestRPG({
       stats: finalStats || stats,
       startedAt,
     });
-    return <RPGResultScreen
+    return <><LearningXpToast feedback={xpFeedback} /><RPGResultScreen
       phase={phase}
       result={result}
+      sessionXp={sessionXp}
+      learningEnabled={Boolean(playerId)}
       mapName={mapTheme.name}
       onPlayAgain={() => startAdventure(mapTheme.id, selectedWords)}
       onChangeWords={() => setPhase('setup')}
       onBack={onBackToGames}
-    />;
+    /></>;
   }
 
   const camera = cameraFor(player, viewport, mapTheme.world);
   return <div ref={areaRef} className="relative h-full min-h-[520px] w-full max-w-full touch-none overflow-hidden bg-emerald-900">
+    <LearningXpToast feedback={xpFeedback} />
     <RPGMap
       mapTheme={mapTheme}
       camera={camera}

@@ -4,6 +4,8 @@ import MazeBoard from "./MazeBoard.jsx";
 import MazeDPad from "./MazeDPad.jsx";
 import MazeHud from "./MazeHud.jsx";
 import MazeChallengeModal from "./MazeChallengeModal.jsx";
+import { LearningXpToast } from "../../components/LearningXpBadge.jsx";
+import useLearningXp from "../../hooks/useLearningXp.js";
 import {
   answerMazeSession, continueMazeQuestion, createMazeSession, mazeSessionStats,
   nextMazeLevel, retryMazeLevel, stepMazeSession,
@@ -15,7 +17,7 @@ const duration = (milliseconds) => {
   return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
 };
 
-function MazeResults({ state, best, username, onNext, onRetry, onPlayAgain, onChangeWords, onGames, topRef }) {
+function MazeResults({ state, best, username, sessionXp, learningEnabled, onNext, onRetry, onPlayAgain, onChangeWords, onGames, topRef }) {
   const phase = state.phase;
   const total = mazeSessionStats(state);
   const stats = phase === "mazecomplete" ? total : state.levelStats;
@@ -29,7 +31,9 @@ function MazeResults({ state, best, username, onNext, onRetry, onPlayAgain, onCh
   const rows = [
     ["Student", username || "Student"],
     ["Level", phase === "mazecomplete" ? `${state.chunks.length} completed` : `${state.levelIndex + 1} / ${state.chunks.length}`],
-    ["Score", state.score.toLocaleString()], ["Accuracy", `${accuracy}%`],
+    ["Game Score", state.score.toLocaleString()],
+    ...(learningEnabled ? [["Learning XP", `+${sessionXp} XP`]] : []),
+    ["Accuracy", `${accuracy}%`],
     ["Primary Challenges", phase === "mazecomplete" ? `${total.primary} / ${state.sessionWords.length}` : `${state.attemptedPrimary.size} / ${state.words.length}`],
     ["Mastered", stats.mastered], ["Needs Review", needsReview], ["Recovered", stats.recovered],
     ["Coins", state.coins], ["Best Combo", `x${state.bestCombo}`], ["Time", duration(elapsed)],
@@ -61,7 +65,7 @@ function MazeResults({ state, best, username, onNext, onRetry, onPlayAgain, onCh
   );
 }
 
-export default function VocabMazeV2({ words, folders, username, setIsDirty, onBackToGames }) {
+export default function VocabMazeV2({ words, folders, username, playerId, setIsDirty, onBackToGames }) {
   const [phase, setPhase] = useState("setup");
   const [setupStep, setSetupStep] = useState("folders");
   const [setupFolderId, setSetupFolderId] = useState(null);
@@ -73,6 +77,8 @@ export default function VocabMazeV2({ words, folders, username, setIsDirty, onBa
   const [quitTarget, setQuitTarget] = useState(null);
   const topRef = useRef(null);
   const lastKeyAt = useRef(0);
+  const answeredQuestion = useRef(null);
+  const { sessionXp, feedback: xpFeedback, recordAnswer, resetSessionXp } = useLearningXp(playerId, 'maze');
   const playPhase = game?.phase;
 
   useEffect(() => {
@@ -107,6 +113,8 @@ export default function VocabMazeV2({ words, folders, username, setIsDirty, onBa
   }, [phase, playPhase, game?.question, quitTarget]);
 
   const start = () => {
+    resetSessionXp();
+    answeredQuestion.current = null;
     localStorage.setItem("evm_maze_difficulty", difficulty);
     setGame(createMazeSession(shuffled(activeWords), difficulty));
     setPhase("playing");
@@ -121,6 +129,13 @@ export default function VocabMazeV2({ words, folders, username, setIsDirty, onBa
     else if (target === "options") setPhase("options");
     else { setSetupStep("words"); setPhase("setup"); }
   };
+  const answerQuestion = (correct) => {
+    const question = game?.question;
+    if (!question || question.feedback || answeredQuestion.current === question) return;
+    answeredQuestion.current = question;
+    recordAnswer(question.wordId, correct);
+    setGame((current) => answerMazeSession(current, correct));
+  };
   if (phase === "setup") return <MazeFolderWords words={words} folders={folders} topRef={topRef}
     onBack={onBackToGames} onSelectWords={(picked) => { setActiveWords(picked); setPhase("options"); }}
     folderId={setupFolderId} setFolderId={setSetupFolderId} step={setupStep} setStep={setSetupStep}
@@ -129,14 +144,15 @@ export default function VocabMazeV2({ words, folders, username, setIsDirty, onBa
     setDifficulty={setDifficulty} topRef={topRef} onStart={start}
     onBackWords={() => { setSetupStep("words"); setPhase("setup"); }} onBackGames={onBackToGames} />;
   if (!game) return null;
-  if (game.phase !== "playing") return <MazeResults state={game} best={best} username={username} topRef={topRef}
+  if (game.phase !== "playing") return <><LearningXpToast feedback={xpFeedback} /><MazeResults state={game} best={best} username={username} sessionXp={sessionXp} learningEnabled={Boolean(playerId)} topRef={topRef}
     onNext={() => setGame((current) => nextMazeLevel(current))}
     onRetry={() => setGame((current) => retryMazeLevel(current))}
-    onPlayAgain={() => setGame(createMazeSession(shuffled(activeWords), difficulty))}
-    onChangeWords={() => { setSetupStep("words"); setGame(null); setPhase("setup"); }}
-    onGames={onBackToGames} />;
+    onPlayAgain={() => { resetSessionXp(); answeredQuestion.current = null; setGame(createMazeSession(shuffled(activeWords), difficulty)); }}
+    onChangeWords={() => { resetSessionXp(); setSetupStep("words"); setGame(null); setPhase("setup"); }}
+    onGames={onBackToGames} /></>;
   return (
     <div ref={topRef} className="flex min-h-full flex-col bg-slate-950 text-white pb-safe">
+      <LearningXpToast feedback={xpFeedback} />
       <MazeHud state={game} onGames={() => requestQuit("games")} onSetup={() => requestQuit("options")} />
       <main className="flex min-h-0 flex-1 flex-col items-center gap-2 overflow-x-hidden p-2 sm:gap-4 sm:p-4">
         <p className="max-w-2xl text-center text-xs font-bold text-slate-300 sm:text-sm">Walk corridors, collect dots and coins, find the key, then challenge the boss. Use WASD or arrows.</p>
@@ -145,7 +161,7 @@ export default function VocabMazeV2({ words, folders, username, setIsDirty, onBa
         {game.notice && <p className="max-w-xl rounded-xl bg-indigo-800 px-4 py-2 text-center text-sm font-bold" role="status">{game.notice}</p>}
       </main>
       {game.question && <MazeChallengeModal question={game.question} hearts={game.hearts} bossHp={game.bossHp}
-        onAnswer={(correct) => setGame((current) => answerMazeSession(current, correct))}
+        onAnswer={answerQuestion}
         onContinue={() => setGame((current) => continueMazeQuestion(current))} />}
       {quitTarget && <div role="dialog" aria-modal="true" aria-label="Quit Maze confirmation"
         className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/80 p-4">

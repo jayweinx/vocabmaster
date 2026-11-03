@@ -14,10 +14,11 @@ import {
 } from 'lucide-react';
 import RPGSprite from './RPGSprite';
 
-export default function RPGResultScreen({ phase, result, mapName, onPlayAgain, onChangeWords, onBack }) {
+export default function RPGResultScreen({ phase, result, sessionXp = 0, learningEnabled = false, mapName, onPlayAgain, onChangeWords, onBack }) {
   const completed = phase === 'result';
   const items = [
-    { label: 'Score', value: result.score, Icon: Star },
+    { label: 'Game Score', value: result.score, Icon: Star },
+    ...(learningEnabled ? [{ label: 'Learning XP', value: `+${sessionXp} XP`, Icon: Sparkles }] : []),
     { label: 'Accuracy', value: `${result.accuracy}%`, Icon: CheckCircle2 },
     { label: 'Correct', value: result.correct, Icon: Sparkles },
     { label: 'Recovered', value: result.recovered, Icon: RotateCcw },
