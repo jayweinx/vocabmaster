@@ -6,6 +6,7 @@ import MazeHud from "./MazeHud.jsx";
 import MazeChallengeModal from "./MazeChallengeModal.jsx";
 import { LearningXpToast } from "../../components/LearningXpBadge.jsx";
 import useLearningXp from "../../hooks/useLearningXp.js";
+import { challengeMatchesWord } from "../../services/verifiedChallengeHelpers.js";
 import {
   answerMazeSession, continueMazeQuestion, createMazeSession, mazeSessionStats,
   nextMazeLevel, retryMazeLevel, stepMazeSession,
@@ -78,8 +79,25 @@ export default function VocabMazeV2({ words, folders, username, playerId, setIsD
   const topRef = useRef(null);
   const lastKeyAt = useRef(0);
   const answeredQuestion = useRef(null);
-  const { sessionXp, feedback: xpFeedback, recordAnswer, resetSessionXp } = useLearningXp(playerId, 'maze');
+  const { sessionXp, feedback: xpFeedback, prepareChallenge, recordAnswer, resetSessionXp } = useLearningXp(playerId, 'maze');
+  const [verifiedState, setVerifiedState] = useState({ detail: null, loading: true, challenge: null });
+  const questionDetail = game?.question?.detail;
+  const challengeReady = verifiedState.detail === questionDetail && !verifiedState.loading;
+  const verifiedQuestion = challengeReady ? verifiedState.challenge : null;
+  const challengeLoading = Boolean(game?.question && !challengeReady);
   const playPhase = game?.phase;
+
+  useEffect(() => {
+    if (phase !== 'playing' || !game?.question || !questionDetail) return undefined;
+    let active = true;
+    setVerifiedState({ detail: questionDetail, loading: true, challenge: null });
+    void prepareChallenge(game.question.wordId, questionDetail.mode).then(challenge => {
+      if (!active) return;
+      setVerifiedState({ detail: questionDetail, loading: false,
+        challenge: challengeMatchesWord(challenge, questionDetail.target) ? challenge : null });
+    });
+    return () => { active = false; };
+  }, [phase, questionDetail, game?.question?.wordId, prepareChallenge]);
 
   useEffect(() => {
     setIsDirty?.(phase === "playing" && playPhase === "playing");
@@ -114,6 +132,7 @@ export default function VocabMazeV2({ words, folders, username, playerId, setIsD
 
   const start = () => {
     resetSessionXp();
+    setVerifiedState({ detail: null, loading: true, challenge: null });
     answeredQuestion.current = null;
     localStorage.setItem("evm_maze_difficulty", difficulty);
     setGame(createMazeSession(shuffled(activeWords), difficulty));
@@ -129,11 +148,11 @@ export default function VocabMazeV2({ words, folders, username, playerId, setIsD
     else if (target === "options") setPhase("options");
     else { setSetupStep("words"); setPhase("setup"); }
   };
-  const answerQuestion = (correct) => {
+  const answerQuestion = (correct, actualAnswer) => {
     const question = game?.question;
-    if (!question || question.feedback || answeredQuestion.current === question) return;
+    if (!question || challengeLoading || question.feedback || answeredQuestion.current === question) return;
     answeredQuestion.current = question;
-    recordAnswer(question.wordId, correct);
+    if (verifiedQuestion) void recordAnswer(verifiedQuestion, actualAnswer);
     setGame((current) => answerMazeSession(current, correct));
   };
   if (phase === "setup") return <MazeFolderWords words={words} folders={folders} topRef={topRef}
@@ -162,6 +181,7 @@ export default function VocabMazeV2({ words, folders, username, playerId, setIsD
       </main>
       {game.question && <MazeChallengeModal question={game.question} hearts={game.hearts} bossHp={game.bossHp}
         onAnswer={answerQuestion}
+        verifiedChallenge={verifiedQuestion} challengeLoading={challengeLoading} learningEnabled={Boolean(playerId)}
         onContinue={() => setGame((current) => continueMazeQuestion(current))} />}
       {quitTarget && <div role="dialog" aria-modal="true" aria-label="Quit Maze confirmation"
         className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/80 p-4">

@@ -8,18 +8,20 @@ import {
   tokenizeSentence
 } from '../quiz/sentenceBuilderHelpers';
 
-const createTiles = (word) => shuffleSentenceTiles(tokenizeSentence(word));
+const createTiles = (word, challengeTiles) => challengeTiles
+  ? challengeTiles.map(tile => ({ id: String(tile.id), text: tile.text }))
+  : shuffleSentenceTiles(tokenizeSentence(word));
 
-function SentenceBuilderQuestion({ word, feedback, onCheck, onListen }) {
-  const [bank, setBank] = useState(() => createTiles(word?.word));
+function SentenceBuilderQuestion({ word, feedback, onCheck, onListen, challengeTiles = null }) {
+  const [bank, setBank] = useState(() => createTiles(word?.word, challengeTiles));
   const [answer, setAnswer] = useState([]);
   const isLocked = feedback !== null;
   const meaningLines = getSentenceBuilderMeaningLines(word);
 
   useEffect(() => {
-    setBank(createTiles(word?.word));
+    setBank(createTiles(word?.word, challengeTiles));
     setAnswer([]);
-  }, [word?.id, word?.word]);
+  }, [word?.id, word?.word, challengeTiles]);
 
   const moveToAnswer = (tile) => {
     if (isLocked) return;
@@ -71,7 +73,7 @@ function SentenceBuilderQuestion({ word, feedback, onCheck, onListen }) {
       </div>
 
       {!isLocked && (
-        <button disabled={bank.length > 0} onClick={() => onCheck(isSentenceBuilderAnswerCorrect(answer, word?.word))} className="w-full rounded-2xl bg-indigo-600 py-4 text-white font-black shadow-lg hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40">
+        <button disabled={bank.length > 0} onClick={() => onCheck(isSentenceBuilderAnswerCorrect(answer, word?.word), answer.map(tile => tile.text).join(' '))} className="w-full rounded-2xl bg-indigo-600 py-4 text-white font-black shadow-lg hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40">
           Check sentence
         </button>
       )}

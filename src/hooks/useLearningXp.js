@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { recordVocabularyAttempt } from '../services/learningXpService';
+import { startVocabularyChallenge, submitVocabularyChallenge } from '../services/learningXpService';
 
 export default function useLearningXp(playerId, mode) {
   const [sessionXp, setSessionXp] = useState(0);
@@ -19,18 +19,21 @@ export default function useLearningXp(playerId, mode) {
     setFeedback(null);
   }, []);
 
-  const recordAnswer = useCallback((wordId, correct) => {
-    if (!playerId || !wordId || typeof correct !== 'boolean') return;
+  const prepareChallenge = useCallback((wordId, questionType, pairWordIds = null) =>
+    startVocabularyChallenge({ wordId, questionType, pairWordIds, mode, playerId }), [mode, playerId]);
+
+  const recordAnswer = useCallback((challenge, answer) => {
+    if (!playerId || !challenge?.challenge_id) return Promise.resolve(null);
     const currentGeneration = generation.current;
-    void recordVocabularyAttempt({ wordId, mode, correct, playerId }).then(result => {
-      if (currentGeneration !== generation.current || !result || result.awarded_xp <= 0) return;
+    return submitVocabularyChallenge({ challenge, answer, playerId }).then(result => {
+      if (currentGeneration !== generation.current || !result || result.awarded_xp <= 0) return result;
       setSessionXp(value => value + result.awarded_xp);
-      setFeedback({ amount: result.awarded_xp, recovered: result.recovered });
-      window.dispatchEvent(new Event('vocabmaster-xp-updated'));
+      setFeedback({ amount: result.awarded_xp, recovered: result.items.some(item => item.recovered) });
       clearTimeout(feedbackTimer.current);
       feedbackTimer.current = setTimeout(() => setFeedback(null), 2200);
-    }).catch(() => undefined); // XP sync must never interrupt an answer.
-  }, [mode, playerId]);
+      return result;
+    }).catch(() => null); // A failed XP request never interrupts the game answer.
+  }, [playerId]);
 
-  return { sessionXp, feedback, recordAnswer, resetSessionXp };
+  return { sessionXp, feedback, prepareChallenge, recordAnswer, resetSessionXp };
 }

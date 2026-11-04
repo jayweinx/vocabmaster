@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vocab-master-pwa-v5';
+const CACHE_NAME = 'vocab-master-pwa-v6';
 const APP_SHELL = './index.html';
 const LOCAL_ASSETS = [
   './',

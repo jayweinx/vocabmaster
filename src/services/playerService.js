@@ -16,7 +16,7 @@ export async function checkPlayerIdentityAvailability() {
 export async function loadPlayerProfile(userId) {
   if (!userId || !supabase) return null;
   const { data, error } = await supabase.from('player_profiles')
-    .select('user_id,display_name,name_change_tokens,created_at,last_seen_at')
+    .select('user_id,display_name,name_change_tokens,created_at,last_seen_at,requested_form_level,approved_form_level,form_status,form_requested_at,form_approved_at,form_effective_week_start')
     .eq('user_id', userId).maybeSingle();
   if (error) throw new Error(`Could not load player profile: ${error.message}`);
   return data;

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Volume2 } from "lucide-react";
 import SentenceBuilderQuestion from "../../components/SentenceBuilderQuestion.jsx";
 import { MAZE_TTS_LANG, meaningLines } from "../mazeHelpers.js";
+import { optionCorrectForWord } from "../../services/verifiedChallengeHelpers.js";
 
 const speak = (word) => {
   if (!word || !window.speechSynthesis) return;
@@ -17,9 +18,14 @@ function Meaning({ word }) {
     <span key={index} className="block break-words">{line}</span>)}</span>;
 }
 
-export default function MazeChallengeModal({ question, bossHp, hearts, onAnswer, onContinue }) {
+export default function MazeChallengeModal({ question, bossHp, hearts, onAnswer, onContinue, verifiedChallenge, challengeLoading, learningEnabled }) {
   const [chosenId, setChosenId] = useState(null);
   const { detail, feedback, kind } = question;
+  const shownOptions = verifiedChallenge?.options || detail.options;
+  const shownPrompt = verifiedChallenge?.prompt;
+  const isCorrectOption = (option) => verifiedChallenge
+    ? optionCorrectForWord(option, detail.target, verifiedChallenge.question_type)
+    : option.id === detail.correctId;
   useEffect(() => { setChosenId(null); }, [question.wordId, kind, detail]);
   useEffect(() => () => window.speechSynthesis?.cancel(), []);
   useEffect(() => {
@@ -37,9 +43,10 @@ export default function MazeChallengeModal({ question, bossHp, hearts, onAnswer,
           </p>
           <span className="rounded-full bg-rose-50 px-3 py-1 text-sm font-black text-rose-700">❤️ {hearts}</span>
         </div>
-        {detail.mode === "SENTENCE_BUILDER" ? (
+        {learningEnabled && <p role="status" className="mb-3 text-center text-xs font-bold text-indigo-500">{challengeLoading ? 'Preparing verified XP…' : verifiedChallenge ? 'Verified XP challenge' : 'Practice only · verified XP unavailable'}</p>}
+        {challengeLoading ? <p className="rounded-xl bg-indigo-50 p-6 text-center font-bold text-indigo-600">Preparing question…</p> : detail.mode === "SENTENCE_BUILDER" ? (
           <SentenceBuilderQuestion word={detail.target} feedback={feedback ? feedback.correct : null}
-            onCheck={onAnswer} onListen={() => speak(detail.target.word)} />
+            onCheck={onAnswer} onListen={() => speak(detail.target.word)} challengeTiles={verifiedChallenge?.options} />
         ) : (
           <>
             <div className="mb-5 rounded-2xl bg-indigo-50 p-4 text-center">
@@ -48,19 +55,19 @@ export default function MazeChallengeModal({ question, bossHp, hearts, onAnswer,
                   detail.mode === "AUDIO_TO_MEANING" ? "Listen and choose the meaning" : "Choose the correct meaning"}
               </p>
               {detail.mode === "MEANING_TO_WORD" ?
-                <p className="mt-3 break-words text-xl font-black"><Meaning word={detail.target} /></p> :
+                <p className="mt-3 break-words text-xl font-black"><Meaning word={shownPrompt || detail.target} /></p> :
                 detail.mode === "AUDIO_TO_MEANING" ?
                   <button onClick={() => speak(detail.target.word)} aria-label="Hear vocabulary word"
                     className="mx-auto mt-3 flex h-16 w-16 items-center justify-center rounded-full bg-indigo-600 text-white"><Volume2 /></button> :
-                  <><h3 className="mt-2 break-words text-2xl font-black sm:text-4xl">{detail.target.word}</h3>
+                  <><h3 className="mt-2 break-words text-2xl font-black sm:text-4xl">{shownPrompt?.word ?? detail.target.word}</h3>
                     <button onClick={() => speak(detail.target.word)} className="mt-2 inline-flex items-center gap-2 font-black text-indigo-600"><Volume2 size={18} /> Listen</button></>}
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
-              {detail.options.map((option, index) => (
-                <button key={option.id} disabled={Boolean(feedback)}
-                  onClick={() => { setChosenId(option.id); onAnswer(option.id === detail.correctId); }}
+              {shownOptions.map((option, index) => (
+                <button key={option.token || option.id} disabled={Boolean(feedback)}
+                  onClick={() => { setChosenId(option.token || option.id); onAnswer(isCorrectOption(option), option.token || option.id); }}
                   aria-label={`Answer ${index + 1}: ${detail.mode === "MEANING_TO_WORD" ? option.word : meaningLines(option).join("; ")}`}
-                  className={`min-h-16 rounded-2xl border-2 p-3 text-left font-bold break-words ${feedback && option.id === detail.correctId ? "border-emerald-500 bg-emerald-50" : feedback && chosenId === option.id ? "border-rose-500 bg-rose-50" : "border-slate-200 hover:border-indigo-400"}`}>
+                  className={`min-h-16 rounded-2xl border-2 p-3 text-left font-bold break-words ${feedback && isCorrectOption(option) ? "border-emerald-500 bg-emerald-50" : feedback && chosenId === (option.token || option.id) ? "border-rose-500 bg-rose-50" : "border-slate-200 hover:border-indigo-400"}`}>
                   <span className="mr-2 text-indigo-500">{String.fromCharCode(65 + index)}.</span>
                   {detail.mode === "MEANING_TO_WORD" ? option.word : <Meaning word={option} />}
                 </button>

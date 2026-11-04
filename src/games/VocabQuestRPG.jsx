@@ -8,6 +8,7 @@ import RPGMapSelector from './rpg/RPGMapSelector';
 import RPGResultScreen from './rpg/RPGResultScreen';
 import { LearningXpToast } from '../components/LearningXpBadge';
 import useLearningXp from '../hooks/useLearningXp';
+import { challengeMatchesWord } from '../services/verifiedChallengeHelpers';
 import VirtualJoystick from './rpg/VirtualJoystick';
 import {
   cameraFor,
@@ -80,7 +81,24 @@ export default function VocabQuestRPG({
   const keys = useRef(new Set());
   const interactRef = useRef(() => {});
   const answeredChallenge = useRef(null);
-  const { sessionXp, feedback: xpFeedback, recordAnswer, resetSessionXp } = useLearningXp(playerId, 'rpg');
+  const { sessionXp, feedback: xpFeedback, prepareChallenge, recordAnswer, resetSessionXp } = useLearningXp(playerId, 'rpg');
+  const [verifiedState, setVerifiedState] = useState({ localChallenge: null, loading: true, challenge: null });
+  const challengeReady = verifiedState.localChallenge === challenge && !verifiedState.loading;
+  const verifiedQuestion = challengeReady ? verifiedState.challenge : null;
+  const challengeLoading = Boolean(challenge && !challengeReady);
+
+  useEffect(() => {
+    if (phase !== 'playing' || !challenge) return undefined;
+    let active = true;
+    setVerifiedState({ localChallenge: challenge, loading: true, challenge: null });
+    const pairIds = challenge.mode === 'MATCH' ? challenge.pairs?.map(item => item.id) : null;
+    void prepareChallenge(challenge.word.id, challenge.mode, pairIds).then(prepared => {
+      if (!active) return;
+      setVerifiedState({ localChallenge: challenge, loading: false,
+        challenge: challengeMatchesWord(prepared, challenge.word, challenge.pairs) ? prepared : null });
+    });
+    return () => { active = false; };
+  }, [phase, challenge, prepareChallenge]);
 
   const mapTheme = getRpgMapTheme(mapThemeId);
   const normal = encounters.filter((item) => !item.special);
@@ -207,6 +225,7 @@ export default function VocabQuestRPG({
 
   const startAdventure = (id = mapThemeId, items = selectedWords) => {
     resetSessionXp();
+    setVerifiedState({ localChallenge: null, loading: true, challenge: null });
     answeredChallenge.current = null;
     const theme = persistRpgMapTheme(id, typeof window === 'undefined' ? null : window.localStorage);
     const selected = usable(items);
@@ -273,12 +292,11 @@ export default function VocabQuestRPG({
   }, [challenge, nearest, bossNear, encounters, selectedWords]);
   interactRef.current = interact;
 
-  const onChallengeDone = (correct, answerDetails) => {
+  const onChallengeDone = (correct, answerDetails, actualAnswer) => {
     const current = challenge;
-    if (!current || answeredChallenge.current === current) return;
+    if (!current || challengeLoading || answeredChallenge.current === current) return;
     answeredChallenge.current = current;
-    const details = answerDetails?.length ? answerDetails : [{ wordId: current.word?.id, correct }];
-    details.forEach(({ wordId, correct: itemCorrect }) => recordAnswer(wordId, Boolean(itemCorrect)));
+    if (verifiedQuestion) void recordAnswer(verifiedQuestion, actualAnswer);
     const nextStats = nextRpgStats(stats, {
       correct,
       recovered: Boolean(current.retry),
@@ -422,6 +440,7 @@ export default function VocabQuestRPG({
       words={selectedWords}
       onDone={onChallengeDone}
       onListen={play}
+      verifiedChallenge={verifiedQuestion} challengeLoading={challengeLoading} learningEnabled={Boolean(playerId)}
     />}
   </div>;
 }
