@@ -4647,7 +4647,11 @@ const normalizeAnswer = (text) => String(text || '')
                   setIdentityMessage('');
                   return true;
                 }
-                setCloudMessage('This account is signed in but is not in the teacher allowlist.');
+                if (isAnonymousPlayerSession(nextSession)) {
+                  setCloudMessage(message => message === 'This account is signed in but is not in the teacher allowlist.' ? '' : message);
+                } else {
+                  setCloudMessage('This account is signed in but is not in the teacher allowlist.');
+                }
               }
               if (request !== identityRequestRef.current) return false;
               setIsTeacher(false);
