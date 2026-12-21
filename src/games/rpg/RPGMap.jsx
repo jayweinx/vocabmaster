@@ -1,6 +1,8 @@
 import React from 'react';
 import { CheckCircle2, Gem, Lock } from 'lucide-react';
-import RPGSprite, { playerSprite } from './RPGSprite';
+import RPGSprite from './RPGSprite';
+import RPGPlayerSprite from './RPGPlayerSprite';
+import { PLAYER_SIZE, PLAYER_FOOT_Y } from './runAnimation';
 import { FOREST_GATES, FOREST_TRAILS } from './forestQuest';
 
 const npcSprites = ['villager', 'ranger', 'merchant', 'scholar', 'listener', 'mentor'];
@@ -84,7 +86,7 @@ const ForestWorldChanges = React.memo(function ForestWorldChanges({ stage }) {
   </>;
 });
 
-function RPGMap({ mapTheme, camera, player, facing, encounters, bossUnlocked, stage = 0, target, moving, onEncounter }) {
+function RPGMap({ mapTheme, camera, player, facing, encounters, bossUnlocked, stage = 0, target, moving, runFrame = 0, onEncounter }) {
   const forest = mapTheme.id === 'forest';
   const gateSize = 132;
   const gateCenter = {
@@ -103,7 +105,6 @@ function RPGMap({ mapTheme, camera, player, facing, encounters, bossUnlocked, st
       isolation: 'isolate',
     }}
   >
-    <style>{`@keyframes quest-walk {0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-4px) rotate(2deg)}} @media(prefers-reduced-motion:no-preference){.quest-walking{animation:quest-walk .26s ease-in-out infinite}}`}</style>
     {forest ? <ForestWorldChanges stage={stage} /> : <>
       <RPGSprite name="portal" size={148} label="Boss portal" className="absolute opacity-80 motion-safe:animate-pulse" style={{ left: mapTheme.bossArea.boss.x - 74, top: mapTheme.bossArea.boss.y - 112 }} />
       <RPGSprite name={bossUnlocked ? 'gateUnlocked' : 'gateLocked'} size={gateSize} label={bossUnlocked ? 'Unlocked Boss Gate' : 'Locked Boss Gate'} className="absolute drop-shadow-2xl" style={{ left: gateCenter.x - gateSize / 2, top: gateCenter.y - gateSize * 0.72 }} />
@@ -116,9 +117,8 @@ function RPGMap({ mapTheme, camera, player, facing, encounters, bossUnlocked, st
       className={`absolute drop-shadow-xl transition ${bossUnlocked ? 'opacity-100' : 'opacity-65 saturate-50'}`}
       style={{ left: mapTheme.bossArea.boss.x - 46, top: mapTheme.bossArea.boss.y - (forest ? 75 : 48), zIndex: forest ? Math.round(mapTheme.bossArea.boss.y) : undefined }}
     />
-    <div className="pointer-events-none absolute" style={{ left: player.x - 35, top: player.y - (forest ? 59 : 53), width: 70, height: 70, zIndex: forest ? Math.round(player.y) : 10 }}>
-      {forest && <div className="absolute bottom-2 left-1/2 h-3 w-10 -translate-x-1/2 rounded-[50%] bg-black/30 blur-[1px]" />}
-      <RPGSprite name={playerSprite(facing)} size={70} label={`Player facing ${facing}`} className={`relative drop-shadow-md ${moving && forest ? 'quest-walking' : ''}`} />
+    <div data-rpg-player className="pointer-events-none absolute" style={{ left: player.x - PLAYER_SIZE / 2, top: player.y - PLAYER_FOOT_Y, width: PLAYER_SIZE, height: PLAYER_SIZE, zIndex: forest ? Math.round(player.y) : 10 }}>
+      <RPGPlayerSprite facing={facing} moving={moving} frame={runFrame} />
     </div>
     {forest && <ForestForeground art={mapTheme.asset} />}
   </div>;
