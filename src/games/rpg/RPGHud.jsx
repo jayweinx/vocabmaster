@@ -9,6 +9,7 @@ import {
   Sparkles,
   Star,
   Swords,
+  X,
 } from 'lucide-react';
 
 const statItems = (stats, cleared, total) => [
@@ -19,10 +20,10 @@ const statItems = (stats, cleared, total) => [
   { label: 'Cleared', value: `${cleared}/${total}`, Icon: BookOpenCheck, color: 'text-emerald-300' },
 ];
 
-export function RPGHud({ mapName, stats, cleared, total, bossUnlocked }) {
+export function RPGHud({ mapName, stats, cleared, total, bossUnlocked, hideQuest = false, onExit }) {
   const remaining = Math.max(0, total - cleared);
   return <>
-    <div className="absolute left-3 right-3 top-3 z-30 flex min-h-12 items-center gap-2 overflow-x-auto rounded-2xl border border-white/20 bg-slate-950/80 px-3 py-2 text-white shadow-xl backdrop-blur-md sm:left-4 sm:right-auto sm:max-w-[calc(100%-2rem)]">
+    <div className={`absolute left-3 ${onExit ? "right-14" : "right-3"} top-3 z-30 flex min-h-12 items-center gap-2 overflow-x-auto rounded-2xl border border-white/20 bg-slate-950/80 px-3 py-2 text-white shadow-xl backdrop-blur-md sm:left-4 sm:right-auto sm:max-w-[calc(100%-4rem)]`}>
       <span className="mr-1 hidden max-w-44 items-center gap-1.5 truncate border-r border-white/20 pr-3 text-xs font-black sm:flex">
         <MapPin size={16} className="text-sky-300" aria-hidden="true" />
         {mapName}
@@ -32,13 +33,14 @@ export function RPGHud({ mapName, stats, cleared, total, bossUnlocked }) {
         <span>{value}</span>
       </span>)}
     </div>
-    <div className="absolute left-3 top-[4.5rem] z-20 max-w-[min(19rem,calc(100%-1.5rem))] rounded-2xl border border-white/25 bg-slate-950/75 px-3 py-2 text-white shadow-lg backdrop-blur-md sm:left-4">
+    {onExit && <button type="button" aria-label="Exit adventure" title="Exit adventure" onClick={onExit} className="absolute right-2 top-3 z-30 grid h-12 w-12 place-items-center rounded-2xl border border-white/25 bg-slate-950/90 text-white shadow-lg"><X size={22}/></button>}
+    {!hideQuest && <div className="absolute left-3 top-[4.5rem] z-20 max-w-[min(19rem,calc(100%-1.5rem))] rounded-2xl border border-white/25 bg-slate-950/75 px-3 py-2 text-white shadow-lg backdrop-blur-md sm:left-4">
       <p className="text-[10px] font-black uppercase tracking-[0.2em] text-sky-200">Current quest</p>
       <p className="mt-0.5 flex items-center gap-2 text-xs font-bold sm:text-sm">
         {bossUnlocked ? <Sparkles size={16} className="text-amber-300" aria-hidden="true" /> : <BookOpenCheck size={16} className="text-emerald-300" aria-hidden="true" />}
         {bossUnlocked ? 'Enter the Boss Gate' : `Talk to ${remaining} more ${remaining === 1 ? 'NPC' : 'NPCs'}`}
       </p>
-    </div>
+    </div>}
   </>;
 }
 
@@ -61,8 +63,10 @@ export function RPGInteractionButton({ kind = 'talk', onClick }) {
 export function RPGNotice({ notice }) {
   if (!notice) return null;
   const negative = notice.tone === 'wrong';
-  return <div role="status" className={`absolute left-1/2 top-[7.5rem] z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border px-4 py-2 text-center text-sm font-black shadow-xl motion-safe:animate-bounce ${negative ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-amber-200 bg-amber-100 text-amber-950'}`}>
-    {negative ? <MessageCircle size={18} aria-hidden="true" /> : <Sparkles size={18} aria-hidden="true" />}
-    {notice.message}
+  return <div className="pointer-events-none absolute inset-x-0 bottom-[7.5rem] z-40 flex justify-center px-4">
+    <div role="status" className={`flex max-w-[24rem] items-center gap-2 rounded-2xl border px-4 py-2 text-center text-xs font-black shadow-xl sm:text-sm ${negative ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-amber-200 bg-amber-100 text-amber-950'}`}>
+      {negative ? <MessageCircle className="shrink-0" size={18} aria-hidden="true" /> : <Sparkles className="shrink-0" size={18} aria-hidden="true" />}
+      {notice.message}
+    </div>
   </div>;
 }

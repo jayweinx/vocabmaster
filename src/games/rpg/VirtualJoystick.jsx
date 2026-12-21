@@ -13,7 +13,7 @@ export default function VirtualJoystick({ onInput }) {
     const radius = box.width / 2;
     const length = Math.hypot(dx, dy) || 1;
     const scale = Math.min(1, radius / length);
-    const vector = { x: (dx / radius) * scale, y: (dy / radius) * scale };
+    const vector = Math.hypot(dx, dy) < 6 ? { x: 0, y: 0 } : { x: (dx / radius) * scale, y: (dy / radius) * scale };
     setKnob(vector);
     onInput(vector);
   };
@@ -34,7 +34,8 @@ export default function VirtualJoystick({ onInput }) {
     onPointerMove={(event) => event.currentTarget.hasPointerCapture(event.pointerId) && update(event)}
     onPointerUp={stop}
     onPointerCancel={stop}
-    className="absolute bottom-4 left-4 z-30 h-24 w-24 touch-none rounded-full border-4 border-white/70 bg-slate-900/55 shadow-xl backdrop-blur-sm lg:hidden"
+    onLostPointerCapture={stop}
+    className="absolute bottom-4 left-4 z-30 h-24 w-24 touch-none rounded-full border-4 border-white/70 bg-slate-900/55 shadow-xl backdrop-blur-sm [@media(pointer:fine)_and_(min-width:1024px)]:hidden"
   >
     <div
       className="absolute left-1/2 top-1/2 grid h-10 w-10 place-items-center rounded-full bg-white text-indigo-700 shadow-md"
@@ -44,3 +45,4 @@ export default function VirtualJoystick({ onInput }) {
     </div>
   </div>;
 }
+

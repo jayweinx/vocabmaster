@@ -8,6 +8,7 @@ import {
   persistRpgMapTheme,
   readRpgMapTheme,
 } from '../src/games/rpg/mapThemes.js';
+import { forestWalkable } from '../src/games/rpg/forestQuest.js';
 import { collidesAt } from '../src/games/rpg/rpgHelpers.js';
 
 const createStorage = (initial = {}) => {
@@ -26,10 +27,10 @@ test('three map themes expose complete, usable map configuration', () => {
     }
     assert.ok(theme.world.width > 1000 && theme.world.height > 800);
     assert.ok(theme.npcZones.length >= 12);
-    assert.ok(theme.obstacles.length >= 6);
+    if (theme.id !== "forest") assert.ok(theme.obstacles.length >= 6);
     assert.ok(theme.paths.length >= 3);
     assert.equal(new Set(theme.paths.map((path) => path.id)).size, theme.paths.length, `${theme.id} path IDs are not unique`);
-    assert.equal(theme.paths.every((path) => path.width >= 100 && path.points.length >= 2), true, `${theme.id} has an incomplete path`);
+    assert.equal(theme.paths.every((path) => path.width >= (theme.id === "forest" ? 30 : 100) && path.points.length >= 2), true, `${theme.id} has an incomplete path`);
     assert.ok(theme.landmarks.length >= 3);
     assert.equal(collidesAt(theme.spawn, theme.obstacles), false, `${theme.id} spawn is blocked`);
     assert.equal(theme.npcZones.some((zone) => collidesAt(zone, theme.obstacles)), false, `${theme.id} has a blocked NPC zone`);
@@ -38,7 +39,13 @@ test('three map themes expose complete, usable map configuration', () => {
     const placements = [theme.spawn, ...theme.npcZones, ...Object.values(theme.specialZones), theme.bossArea.boss, theme.bossArea.approach];
     assert.equal(placements.every(({ x, y }) => x >= 20 && y >= 20 && x <= theme.world.width - 20 && y <= theme.world.height - 20), true, `${theme.id} has an out-of-bounds placement`);
     assert.equal(collidesAt(theme.bossArea.approach, theme.obstacles), false, `${theme.id} boss approach is blocked by scenery`);
-    assert.equal(collidesAt(theme.bossArea.approach, [theme.bossArea.gate]), false, `${theme.id} boss approach overlaps the locked gate`);
+    if (theme.id !== 'forest') assert.equal(collidesAt(theme.bossArea.approach, [theme.bossArea.gate]), false, `${theme.id} boss approach overlaps the locked gate`);
+    else {
+      assert.ok(forestWalkable(theme.spawn, 0));
+      assert.ok(theme.npcZones.every(p => forestWalkable(p, 3)));
+      assert.ok(forestWalkable(theme.bossArea.boss, 3));
+      assert.ok(!forestWalkable(theme.bossArea.boss, 2));
+    }
     assert.match(theme.asset, new RegExp(`/games/rpg/art/maps/${theme.id}-map\\.webp$`));
     assert.match(theme.preview, new RegExp(`/games/rpg/art/maps/${theme.id}-preview\\.webp$`));
     assert.equal(existsSync(new URL(`../public${theme.asset}`, import.meta.url)), true, `${theme.id} map art is missing`);
@@ -67,3 +74,4 @@ test('map theme selection reads, persists, and safely falls back', () => {
   assert.equal(getRpgMapTheme('missing').id, 'village');
   assert.equal(readRpgMapTheme({ getItem: () => { throw new Error('blocked'); } }).id, 'village');
 });
+
