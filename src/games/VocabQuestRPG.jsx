@@ -10,6 +10,8 @@ import { LearningXpToast } from '../components/LearningXpBadge';
 import useLearningXp from '../hooks/useLearningXp';
 import { challengeMatchesWord } from '../services/verifiedChallengeHelpers';
 import VirtualJoystick from './rpg/VirtualJoystick';
+import { FOREST_STAGES, forestCanInteract, forestEncounters, forestStage, moveForestPlayer } from './rpg/forestQuest';
+import ForestQuestHud from './rpg/ForestQuestHud';
 import {
   cameraFor,
   createRpgResult,
@@ -68,6 +70,7 @@ export default function VocabQuestRPG({
   const [error, setError] = useState('');
   const [mapThemeId, setMapThemeId] = useState(() => readRpgMapTheme(typeof window === 'undefined' ? null : window.localStorage).id);
   const [player, setPlayer] = useState({ x: 500, y: 560 });
+  const [moving, setMoving] = useState(false);
   const [facing, setFacing] = useState('down');
   const [input, setInput] = useState({ x: 0, y: 0 });
   const [viewport, setViewport] = useState({ width: 800, height: 560 });
@@ -78,6 +81,7 @@ export default function VocabQuestRPG({
   const [startedAt, setStartedAt] = useState(Date.now());
   const [notice, setNotice] = useState(null);
   const areaRef = useRef(null);
+  const positionRef = useRef(player);
   const keys = useRef(new Set());
   const interactRef = useRef(() => {});
   const answeredChallenge = useRef(null);
@@ -104,7 +108,9 @@ export default function VocabQuestRPG({
   const normal = encounters.filter((item) => !item.special);
   const specials = encounters.filter((item) => item.special);
   const clearedCount = normal.filter((item) => item.cleared).length;
-  const bossUnlocked = isBossUnlocked({
+  const isForest = mapTheme.id === 'forest';
+  const stage = isForest ? forestStage(encounters) : 0;
+  const bossUnlocked = isForest ? stage === 3 : isBossUnlocked({
     normalCleared: clearedCount,
     normalTotal: normal.length,
     specialsCleared: specials.filter((item) => item.cleared).length,
@@ -128,8 +134,10 @@ export default function VocabQuestRPG({
       if (bounds) setViewport({ width: bounds.width, height: bounds.height });
     };
     resize();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    if (areaRef.current) observer?.observe(areaRef.current);
     window.addEventListener('resize', resize);
-    return () => window.removeEventListener('resize', resize);
+    return () => { observer?.disconnect(); window.removeEventListener('resize', resize); };
   }, [phase]);
 
   useEffect(() => {
@@ -148,7 +156,7 @@ export default function VocabQuestRPG({
   }, [input]);
 
   useEffect(() => {
-    if (phase !== 'playing') return undefined;
+    if (phase !== 'playing' || challenge) return undefined;
     const update = () => {
       const held = keys.current;
       setInput({
@@ -186,22 +194,29 @@ export default function VocabQuestRPG({
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', stop);
     };
-  }, [phase]);
+  }, [phase, challenge]);
 
   useEffect(() => {
-    if (phase !== 'playing' || challenge || (!input.x && !input.y)) return undefined;
+    if (phase !== 'playing' || challenge || (!input.x && !input.y)) {
+      setMoving(false);
+      return undefined;
+    }
     let frame;
     let last = performance.now();
     const loop = (now) => {
-      const step = Math.min(2.5, (now - last) / 16) * 4;
+      const step = Math.min(2.5, (now - last) / 16) * (isForest ? 5.2 : 4);
       last = now;
       const obstacles = bossUnlocked ? mapTheme.obstacles : [...mapTheme.obstacles, mapTheme.bossArea.gate];
-      setPlayer((position) => movePlayer(position, input, step, obstacles, mapTheme.world));
+      const position = positionRef.current;
+      const next = isForest ? moveForestPlayer(position, input, step, stage) : movePlayer(position, input, step, obstacles, mapTheme.world);
+      const changed = next.x !== position.x || next.y !== position.y;
+      if (changed) { positionRef.current = next; setPlayer(next); }
+      setMoving(changed);
       frame = requestAnimationFrame(loop);
     };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
-  }, [phase, challenge, input, bossUnlocked, mapTheme]);
+  }, [phase, challenge, input, bossUnlocked, mapTheme, isForest, stage]);
 
   const begin = (items) => {
     const selected = usable(items);
@@ -229,7 +244,7 @@ export default function VocabQuestRPG({
     answeredChallenge.current = null;
     const theme = persistRpgMapTheme(id, typeof window === 'undefined' ? null : window.localStorage);
     const selected = usable(items);
-    const levelNormals = selected.slice(0, Math.min(12, selected.length)).map((word, index) => ({
+    const levelNormals = theme.id === 'forest' ? forestEncounters(selected, rpgQuestionMode) : selected.slice(0, Math.min(12, selected.length)).map((word, index) => ({
       id: `npc-${index}`,
       word,
       ...theme.npcZones[index],
@@ -245,6 +260,7 @@ export default function VocabQuestRPG({
       word: chestPairs[0],
       pairs: chestPairs,
       ...theme.specialZones.chest,
+      stage: 0,
       special: true,
       cleared: false,
       mode: 'MATCH',
@@ -253,6 +269,7 @@ export default function VocabQuestRPG({
       id: 'phrase',
       word: phrase,
       ...theme.specialZones.phrase,
+      stage: theme.id === 'forest' ? 1 : 0,
       special: true,
       cleared: false,
       mode: 'SENTENCE_BUILDER',
@@ -261,7 +278,10 @@ export default function VocabQuestRPG({
     setMapThemeId(theme.id);
     setSelectedWords(selected);
     setEncounters([...levelNormals, ...phraseChallenge, ...chest]);
-    setPlayer({ ...theme.spawn });
+    positionRef.current = { ...theme.spawn };
+    setPlayer(positionRef.current);
+    setMoving(false);
+    keys.current.clear();
     setFacing('up');
     setInput({ x: 0, y: 0 });
     setStats(INITIAL_STATS);
@@ -272,12 +292,19 @@ export default function VocabQuestRPG({
     setPhase('playing');
   };
 
-  const nearest = useMemo(() => encounters.find((item) => (
-    !item.cleared
-    && (item.retry ? shouldOfferRetry(item.retry, stats.encounters) : true)
-    && Math.hypot(item.x - player.x, item.y - player.y) < 78
-  )), [encounters, player, stats.encounters]);
-  const bossNear = bossUnlocked && Math.hypot(player.x - mapTheme.bossArea.boss.x, player.y - mapTheme.bossArea.boss.y) < 110;
+  const availableEncounters = useMemo(() => encounters.filter(item =>
+    !item.cleared && (!isForest || item.stage === stage || (item.special && item.stage <= stage))
+    && (!item.retry || shouldOfferRetry(item.retry, stats.encounters))
+  ), [encounters, isForest, stage, stats.encounters]);
+  const nearest = useMemo(() => availableEncounters
+    .map(item => ({ item, distance: Math.hypot(item.x - player.x, item.y - player.y) }))
+    .filter(item => item.distance < (isForest ? 58 : 78) && (!isForest || forestCanInteract(player, item.item, stage)))
+    .sort((a,b) => a.distance - b.distance)[0]?.item, [availableEncounters, player, isForest, stage]);
+  const target = useMemo(() => availableEncounters
+    .filter(item => !item.special)
+    .sort((a,b) => Math.hypot(a.x-player.x,a.y-player.y) - Math.hypot(b.x-player.x,b.y-player.y))[0],
+    [availableEncounters, player]);
+  const bossNear = bossUnlocked && Math.hypot(player.x - mapTheme.bossArea.boss.x, player.y - mapTheme.bossArea.boss.y) < (isForest ? 63 : 110) && (!isForest || forestCanInteract(player, mapTheme.bossArea.boss, stage));
 
   const interact = useCallback(() => {
     if (challenge) return;
@@ -297,12 +324,15 @@ export default function VocabQuestRPG({
     if (!current || challengeLoading || answeredChallenge.current === current) return;
     answeredChallenge.current = current;
     if (verifiedQuestion) void recordAnswer(verifiedQuestion, actualAnswer);
-    const nextStats = nextRpgStats(stats, {
+    const scored = nextRpgStats(stats, {
       correct,
       recovered: Boolean(current.retry),
       special: current.special,
       boss: current.boss,
     });
+    // In the forest, practice mistakes reset combos but do not end the
+    // adventure. Three hearts remain meaningful in the final guardian fight.
+    const nextStats = isForest && !current.boss ? { ...scored, hearts: stats.hearts } : scored;
     setStats(nextStats);
 
     if (current.boss) {
@@ -334,17 +364,17 @@ export default function VocabQuestRPG({
     }
 
     const recovered = Boolean(current.retry);
-    const becomesUnlocked = !bossUnlocked && isBossUnlocked({
-      normalCleared: normal.filter((item) => item.cleared || item.id === current.id).length,
+    const updated = encounters.map(item => item.id !== current.id ? item
+      : correct ? { ...item, cleared: true, retry: null }
+      : { ...item, retry: { availableAfter: isForest ? nextStats.encounters : stats.encounters + 3 } });
+    const newStage = isForest ? forestStage(updated) : 0;
+    const becomesUnlocked = !bossUnlocked && (isForest ? newStage === 3 : isBossUnlocked({
+      normalCleared: updated.filter(item => !item.special && item.cleared).length,
       normalTotal: normal.length,
-      specialsCleared: specials.filter((item) => item.cleared || item.id === current.id).length,
+      specialsCleared: updated.filter(item => item.special && item.cleared).length,
       specialsTotal: specials.length,
-    });
-    setEncounters((items) => items.map((item) => item.id !== current.id
-      ? item
-      : correct
-        ? { ...item, cleared: true, retry: null }
-        : { ...item, retry: { availableAfter: stats.encounters + 3 } }));
+    }));
+    setEncounters(updated);
     setChallenge(null);
 
     if (!correct && nextStats.hearts === 0) {
@@ -352,7 +382,8 @@ export default function VocabQuestRPG({
       setPhase('gameover');
       return;
     }
-    if (!correct) setNotice({ tone: 'wrong', message: 'Not quite — try another challenge.' });
+    if (!correct) setNotice({ tone: 'wrong', message: isForest ? 'Not quite — try again when ready.' : 'Not quite — try another challenge.' });
+    else if (isForest && newStage > stage) setNotice({ tone: 'success', message: FOREST_STAGES[stage].crystal + ' collected! ' + FOREST_STAGES[stage].next + ' unlocked.' });
     else if (recovered) setNotice({ tone: 'success', message: 'Recovered! +60 score' });
     else if (becomesUnlocked) setNotice({ tone: 'success', message: 'BOSS UNLOCKED!' });
     else setNotice({ tone: 'success', message: `Correct! +${nextStats.score - stats.score} score · +${nextStats.coins - stats.coins} coins` });
@@ -413,15 +444,19 @@ export default function VocabQuestRPG({
   }
 
   const camera = cameraFor(player, viewport, mapTheme.world);
-  return <div ref={areaRef} className="relative h-full min-h-[520px] w-full max-w-full touch-none overflow-hidden bg-emerald-900">
+  return <div ref={areaRef} className={isForest ? "fixed inset-0 z-[90] h-[100dvh] w-full overflow-hidden bg-emerald-900" : "relative h-full min-h-[520px] w-full max-w-full touch-none overflow-hidden bg-emerald-900"}>
     <LearningXpToast feedback={xpFeedback} />
     <RPGMap
       mapTheme={mapTheme}
       camera={camera}
       player={player}
       facing={facing}
-      encounters={encounters}
+      encounters={isForest ? encounters.filter(item => item.stage === stage || item.cleared || (item.special && item.stage <= stage)) : encounters}
       bossUnlocked={bossUnlocked}
+      stage={stage}
+      target={target}
+      moving={moving}
+      onEncounter={id => { if (nearest?.id === id && !challenge) interact(); }}
     />
     <RPGHud
       mapName={mapTheme.name}
@@ -429,10 +464,16 @@ export default function VocabQuestRPG({
       cleared={clearedCount}
       total={normal.length}
       bossUnlocked={bossUnlocked}
+      hideQuest={isForest}
+      onExit={isForest ? () => {
+        if (!window.confirm('Leave this adventure? Your current quest progress will be lost. Vocabulary XP already earned is kept.')) return;
+        setChallenge(null); setInput({ x: 0, y: 0 }); setPhase('map');
+      } : undefined}
     />
+    {isForest && <ForestQuestHud stage={stage} encounters={encounters} player={player} target={target || (bossUnlocked ? mapTheme.bossArea.boss : null)} mapTheme={mapTheme} />}
     {nearest && <RPGInteractionButton kind={nearest.special ? 'challenge' : 'talk'} onClick={interact} />}
     {bossNear && !nearest && <RPGInteractionButton kind="boss" onClick={interact} />}
-    <VirtualJoystick onInput={setInput} />
+    <VirtualJoystick onInput={challenge ? () => {} : setInput} />
     <RPGNotice notice={notice} />
     {challenge && <RPGChallengeModal
       key={`${challenge.id}-${challenge.bossIndex || 0}-${challenge.attempt || 0}`}
@@ -444,3 +485,4 @@ export default function VocabQuestRPG({
     />}
   </div>;
 }
+

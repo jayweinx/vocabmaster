@@ -1,3 +1,5 @@
+import { FOREST_BOSS, FOREST_GATES, FOREST_SPECIALS, FOREST_SPAWN, FOREST_STAGES, FOREST_TRAILS, FOREST_WORLD } from './forestQuest.js';
+
 export const RPG_MAP_THEME_KEY = 'evm_rpg_map_theme';
 
 const village = {
@@ -57,53 +59,27 @@ const village = {
 const forest = {
   id: 'forest',
   name: 'Forest Quest',
-  description: 'Cross a woodland bridge and discover a glowing shrine.',
-  world: { width: 2175, height: 1450 },
-  spawn: { x: 1050, y: 1260 },
-  paths: [
-    { id: 'clearing-trail', points: [[1050, 1420], [1060, 1170], [920, 980], [1110, 825]], width: 150 },
-    { id: 'bridge-trail', points: [[1110, 825], [1260, 680], [1390, 700], [1580, 610]], width: 115 },
-    { id: 'shrine-climb', points: [[1580, 610], [1710, 485], [1840, 390], [1930, 325]], width: 105 },
-  ],
-  obstacles: [
-    { x: 0, y: 0, w: 565, h: 350, kind: 'waterfall-and-cliffs' },
-    { x: 590, y: 0, w: 520, h: 285, kind: 'ruins-and-grove' },
-    { x: 0, y: 350, w: 390, h: 435, kind: 'west-grove' },
-    { x: 760, y: 390, w: 355, h: 275, kind: 'river' },
-    { x: 1320, y: 285, w: 465, h: 360, kind: 'river-and-cliffs' },
-    { x: 1785, y: 650, w: 390, h: 280, kind: 'east-river' },
-    { x: 0, y: 805, w: 430, h: 520, kind: 'cottage-grove' },
-    { x: 1390, y: 930, w: 785, h: 450, kind: 'east-grove-and-pond' },
-  ],
-  npcZones: [
-    { x: 545, y: 605 }, { x: 720, y: 520 }, { x: 1280, y: 530 },
-    { x: 1510, y: 785 }, { x: 1085, y: 845 }, { x: 845, y: 845 },
-    { x: 700, y: 1025 }, { x: 1085, y: 1025 }, { x: 1270, y: 1185 },
-    { x: 845, y: 1185 }, { x: 1160, y: 1140 }, { x: 1320, y: 755 },
-  ],
-  specialZones: {
-    phrase: { x: 1125, y: 750 },
-    chest: { x: 1430, y: 730 },
-  },
+  description: 'Collect three crystals, unlock the woodland bridges, and defeat the Word Guardian.',
+  world: FOREST_WORLD,
+  spawn: FOREST_SPAWN,
+  paths: FOREST_TRAILS.map(path => ({ ...path, width: path.radius * 2, points: path.points.map(p => [p.x, p.y]) })),
+  // Forest uses a positive walkability mask, not scenery collision rectangles.
+  obstacles: [],
+  npcZones: FOREST_STAGES.flatMap(stage => stage.positions),
+  specialZones: FOREST_SPECIALS,
   landmarks: [
-    { id: 'river-bridge', name: 'Whispering Bridge', x: 925, y: 520 },
-    { id: 'forest-pond', name: 'Lily Pond', x: 620, y: 650 },
-    { id: 'glowing-shrine', name: 'Glowing Word Shrine', x: 1880, y: 260 },
+    { id: 'river-bridge', name: 'Whispering Bridge', ...FOREST_GATES[0] },
+    { id: 'crystal-crossing', name: 'Crystal Crossing', ...FOREST_GATES[1] },
+    { id: 'glowing-shrine', name: 'Glowing Word Shrine', ...FOREST_BOSS },
   ],
   bossArea: {
     name: 'Glowing Word Shrine',
     x: 1730, y: 25, w: 420, h: 365,
-    boss: { x: 1930, y: 150 },
-    gate: { x: 1770, y: 350, w: 320, h: 48 },
-    approach: { x: 1930, y: 425 },
+    boss: FOREST_BOSS,
+    gate: { x: FOREST_GATES[2].x - 30, y: FOREST_GATES[2].y - 12, w: 60, h: 24 },
+    approach: FOREST_GATES[2],
   },
-  decorations: [
-    { kind: 'mushrooms', x: 720, y: 465 },
-    { kind: 'flowers', x: 1420, y: 405 },
-    { kind: 'rocks', x: 350, y: 850 },
-    { kind: 'fireflies', x: 1650, y: 540 },
-    { kind: 'ferns', x: 1220, y: 1050 },
-  ],
+  decorations: [],
   asset: '/games/rpg/art/maps/forest-map.webp',
   preview: '/games/rpg/art/maps/forest-preview.webp',
 };
@@ -185,3 +161,4 @@ export const persistRpgMapTheme = (id, storage) => {
   }
   return theme;
 };
+
