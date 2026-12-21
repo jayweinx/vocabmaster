@@ -10,6 +10,7 @@ import { LearningXpToast } from '../components/LearningXpBadge';
 import useLearningXp from '../hooks/useLearningXp';
 import { challengeMatchesWord } from '../services/verifiedChallengeHelpers';
 import VirtualJoystick from './rpg/VirtualJoystick';
+import { advanceRunDistance, facingForMovement, runFrameForDistance } from './rpg/runAnimation';
 import { FOREST_STAGES, forestCanInteract, forestEncounters, forestStage, moveForestPlayer } from './rpg/forestQuest';
 import ForestQuestHud from './rpg/ForestQuestHud';
 import {
@@ -71,6 +72,7 @@ export default function VocabQuestRPG({
   const [mapThemeId, setMapThemeId] = useState(() => readRpgMapTheme(typeof window === 'undefined' ? null : window.localStorage).id);
   const [player, setPlayer] = useState({ x: 500, y: 560 });
   const [moving, setMoving] = useState(false);
+  const [runFrame, setRunFrame] = useState(0);
   const [facing, setFacing] = useState('down');
   const [input, setInput] = useState({ x: 0, y: 0 });
   const [viewport, setViewport] = useState({ width: 800, height: 560 });
@@ -82,6 +84,7 @@ export default function VocabQuestRPG({
   const [notice, setNotice] = useState(null);
   const areaRef = useRef(null);
   const positionRef = useRef(player);
+  const runDistanceRef = useRef(0);
   const keys = useRef(new Set());
   const interactRef = useRef(() => {});
   const answeredChallenge = useRef(null);
@@ -150,12 +153,6 @@ export default function VocabQuestRPG({
   }, [phase, finalStats]);
 
   useEffect(() => {
-    if (!input.x && !input.y) return;
-    if (Math.abs(input.x) > Math.abs(input.y)) setFacing(input.x > 0 ? 'right' : 'left');
-    else setFacing(input.y > 0 ? 'down' : 'up');
-  }, [input]);
-
-  useEffect(() => {
     if (phase !== 'playing' || challenge) return undefined;
     const update = () => {
       const held = keys.current;
@@ -199,6 +196,8 @@ export default function VocabQuestRPG({
   useEffect(() => {
     if (phase !== 'playing' || challenge || (!input.x && !input.y)) {
       setMoving(false);
+      setRunFrame(0);
+      runDistanceRef.current = 0;
       return undefined;
     }
     let frame;
@@ -209,8 +208,18 @@ export default function VocabQuestRPG({
       const obstacles = bossUnlocked ? mapTheme.obstacles : [...mapTheme.obstacles, mapTheme.bossArea.gate];
       const position = positionRef.current;
       const next = isForest ? moveForestPlayer(position, input, step, stage) : movePlayer(position, input, step, obstacles, mapTheme.world);
-      const changed = next.x !== position.x || next.y !== position.y;
-      if (changed) { positionRef.current = next; setPlayer(next); }
+      const dx = next.x - position.x;
+      const dy = next.y - position.y;
+      const changed = dx !== 0 || dy !== 0;
+      if (changed) {
+        positionRef.current = next;
+        setPlayer(next);
+        runDistanceRef.current = advanceRunDistance(runDistanceRef.current, position, next);
+        setRunFrame(runFrameForDistance(runDistanceRef.current));
+        setFacing(previous => facingForMovement(dx, dy, previous));
+      } else {
+        setFacing(previous => facingForMovement(input.x, input.y, previous));
+      }
       setMoving(changed);
       frame = requestAnimationFrame(loop);
     };
@@ -281,6 +290,8 @@ export default function VocabQuestRPG({
     positionRef.current = { ...theme.spawn };
     setPlayer(positionRef.current);
     setMoving(false);
+    setRunFrame(0);
+    runDistanceRef.current = 0;
     keys.current.clear();
     setFacing('up');
     setInput({ x: 0, y: 0 });
@@ -455,7 +466,8 @@ export default function VocabQuestRPG({
       bossUnlocked={bossUnlocked}
       stage={stage}
       target={target}
-      moving={moving}
+      moving={moving && !challenge && Boolean(input.x || input.y)}
+      runFrame={runFrame}
       onEncounter={id => { if (nearest?.id === id && !challenge) interact(); }}
     />
     <RPGHud
