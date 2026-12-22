@@ -126,3 +126,11 @@ export async function getMyXpSummary(playerId) {
   if (error) throw new Error(error.message);
   return data;
 }
+
+// A daily assignment is issued only by the server, scoped to the current
+// authenticated player and Malaysia date. No score fields are submitted.
+export async function getRpgAdventure(playerId) {
+  const session = await sessionFor(playerId);
+  if (!session) return null;
+  return postRpc('get_rpg_adventure', {}, session, 12000);
+}

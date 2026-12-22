@@ -4,16 +4,16 @@ import { RPG_MAP_THEMES } from './mapThemes';
 
 const assetUrl = (path) => `${import.meta.env.BASE_URL}${String(path || '').replace(/^\//, '')}`;
 
-export default function RPGMapSelector({ selectedId, onSelect, onStart, onBack }) {
+export default function RPGMapSelector({ selectedId, onSelect, onStart, onBack, dailyAdventure = false }) {
   const selectedMap = RPG_MAP_THEMES.find((theme) => theme.id === selectedId) || RPG_MAP_THEMES[0];
   return <div className="min-h-full overflow-y-auto bg-sky-100 px-4 py-6 sm:px-6 sm:py-10">
     <div className="mx-auto max-w-6xl">
       <button type="button" onClick={onBack} className="mb-5 inline-flex min-h-11 items-center gap-2 rounded-full border border-indigo-100 bg-white px-4 py-2 text-sm font-black text-indigo-700 shadow-sm hover:bg-indigo-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300">
-        <ArrowLeft size={18} aria-hidden="true" /> Change words
+        <ArrowLeft size={18} aria-hidden="true" /> {dailyAdventure ? 'Daily quest' : 'Change words'}
       </button>
       <div className="mx-auto max-w-3xl rounded-[2rem] border-4 border-amber-200 bg-amber-50 px-5 py-6 text-center shadow-lg sm:px-8">
         <Compass size={38} className="mx-auto text-indigo-600" aria-hidden="true" />
-        <p className="mt-3 text-xs font-black uppercase tracking-[0.28em] text-indigo-600">Vocab Quest</p>
+        <p className="mt-3 text-xs font-black uppercase tracking-[0.28em] text-indigo-600">{dailyAdventure?'Daily Adventure · Ranked':'Vocab Quest · Free Practice'}</p>
         <h2 className="mt-2 text-3xl font-black text-slate-900 sm:text-5xl">Choose Your Adventure</h2>
         <p className="mx-auto mt-3 max-w-2xl text-sm font-semibold text-slate-600 sm:text-base">Pick a world for this quest. Your last choice will be ready next time.</p>
       </div>
@@ -45,3 +45,4 @@ export default function RPGMapSelector({ selectedId, onSelect, onStart, onBack }
     </div>
   </div>;
 }
+
