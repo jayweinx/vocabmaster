@@ -2,7 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft } from 'lucide-react';
 import { isSentenceBuilderEligible } from '../quiz/sentenceBuilderHelpers';
 import RPGChallengeModal from './rpg/RPGChallengeModal';
-import { RPGHud, RPGInteractionButton, RPGNotice } from './rpg/RPGHud';
+import { RPGHud, RPGInteractionButton, RPGNotice, RPGSoundButton } from './rpg/RPGHud';
+import RPGDialogueModal from './rpg/RPGDialogueModal';
+import { createQuestAudio, isFootfall, persistQuestSound, readQuestSound } from './rpg/questAudio';
+import { questCharacter } from './rpg/questCharacters';
 import RPGMap from './rpg/RPGMap';
 import RPGMapSelector from './rpg/RPGMapSelector';
 import RPGResultScreen from './rpg/RPGResultScreen';
@@ -47,13 +50,6 @@ const INITIAL_STATS = {
   encounters: 0,
 };
 
-const play = (text) => {
-  if (!window.speechSynthesis || !text) return;
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = 'en-US';
-  window.speechSynthesis.speak(utterance);
-};
 
 export default function VocabQuestRPG({
   words,
@@ -78,6 +74,10 @@ export default function VocabQuestRPG({
   const [viewport, setViewport] = useState({ width: 800, height: 560 });
   const [encounters, setEncounters] = useState([]);
   const [challenge, setChallenge] = useState(null);
+  const [dialogue, setDialogue] = useState(null);
+  const [mapExpanded, setMapExpanded] = useState(false);
+  const [pinnedTargetId, setPinnedTargetId] = useState(null);
+  const [soundEnabled, setSoundEnabled] = useState(() => readQuestSound(typeof window === 'undefined' ? null : window.localStorage));
   const [stats, setStats] = useState(INITIAL_STATS);
   const [finalStats, setFinalStats] = useState(null);
   const [startedAt, setStartedAt] = useState(Date.now());
@@ -85,6 +85,10 @@ export default function VocabQuestRPG({
   const areaRef = useRef(null);
   const positionRef = useRef(player);
   const runDistanceRef = useRef(0);
+  const audioRef = useRef(null);
+  if (!audioRef.current) audioRef.current = createQuestAudio(soundEnabled);
+  const nearSoundRef = useRef({id:null, time:-Infinity});
+  const speechRef = useRef({ token:0, timer:null });
   const keys = useRef(new Set());
   const interactRef = useRef(() => {});
   const answeredChallenge = useRef(null);
@@ -93,6 +97,63 @@ export default function VocabQuestRPG({
   const challengeReady = verifiedState.localChallenge === challenge && !verifiedState.loading;
   const verifiedQuestion = challengeReady ? verifiedState.challenge : null;
   const challengeLoading = Boolean(challenge && !challengeReady);
+  const paused = Boolean(challenge || dialogue || mapExpanded);
+  const stopSpeech = useCallback(() => {
+    speechRef.current.token += 1;
+    clearTimeout(speechRef.current.timer);
+    if (typeof window !== 'undefined') window.speechSynthesis?.cancel();
+    audioRef.current.setSpeaking(false);
+  }, []);
+  const listen = useCallback(text => {
+    if (!window.speechSynthesis || !text || !window.SpeechSynthesisUtterance) return;
+    stopSpeech();
+    const token = speechRef.current.token;
+    const finish = () => {
+      if (speechRef.current.token !== token) return;
+      clearTimeout(speechRef.current.timer);
+      audioRef.current.setSpeaking(false);
+    };
+    audioRef.current.setSpeaking(true);
+    try {
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'en-US';
+      utterance.onend = finish;
+      utterance.onerror = finish;
+      speechRef.current.timer=setTimeout(finish,Math.max(5000,text.length*130));
+      window.speechSynthesis.speak(utterance);
+    } catch { finish(); }
+  }, [stopSpeech]);
+  const toggleSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    persistQuestSound(window.localStorage,next);
+    audioRef.current.setEnabled(next);
+  };
+  useEffect(() => {
+    const visibility = () => audioRef.current.setHidden(document.hidden);
+    document.addEventListener('visibilitychange', visibility);
+    visibility();
+    return () => { document.removeEventListener('visibilitychange',visibility); stopSpeech(); audioRef.current.dispose(); };
+  }, [stopSpeech]);
+  useEffect(() => {
+    if (phase === 'playing') return undefined;
+    if (phase === 'result' || phase === 'gameover') {
+      const timer = setTimeout(()=>audioRef.current.stop(),900);
+      return ()=>clearTimeout(timer);
+    }
+    audioRef.current.stop();
+  }, [phase]);
+  useEffect(() => { audioRef.current.setQuiet(paused); }, [paused]);
+  const expandMap = useCallback(value => {
+    if (value) { keys.current.clear(); setInput({x:0,y:0}); setMoving(false); }
+    setMapExpanded(value);
+  }, []);
+  const trackTarget = useCallback(id => {
+    setPinnedTargetId(id);
+    expandMap(false);
+    audioRef.current.play('talk');
+  }, [expandMap]);
+
 
   useEffect(() => {
     if (phase !== 'playing' || !challenge) return undefined;
@@ -153,7 +214,7 @@ export default function VocabQuestRPG({
   }, [phase, finalStats]);
 
   useEffect(() => {
-    if (phase !== 'playing' || challenge) return undefined;
+    if (phase !== 'playing' || paused) return undefined;
     const update = () => {
       const held = keys.current;
       setInput({
@@ -169,6 +230,7 @@ export default function VocabQuestRPG({
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'a', 's', 'd'].includes(key)) {
         event.preventDefault();
+        audioRef.current.unlock();
         keys.current.add(key);
         update();
       }
@@ -191,10 +253,10 @@ export default function VocabQuestRPG({
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', stop);
     };
-  }, [phase, challenge]);
+  }, [phase, paused]);
 
   useEffect(() => {
-    if (phase !== 'playing' || challenge || (!input.x && !input.y)) {
+    if (phase !== 'playing' || paused || (!input.x && !input.y)) {
       setMoving(false);
       setRunFrame(0);
       runDistanceRef.current = 0;
@@ -214,8 +276,11 @@ export default function VocabQuestRPG({
       if (changed) {
         positionRef.current = next;
         setPlayer(next);
+        const priorFrame = runFrameForDistance(runDistanceRef.current);
         runDistanceRef.current = advanceRunDistance(runDistanceRef.current, position, next);
-        setRunFrame(runFrameForDistance(runDistanceRef.current));
+        const nextFrame = runFrameForDistance(runDistanceRef.current);
+        setRunFrame(nextFrame);
+        if (isFootfall(priorFrame,nextFrame)) audioRef.current.step();
         setFacing(previous => facingForMovement(dx, dy, previous));
       } else {
         setFacing(previous => facingForMovement(input.x, input.y, previous));
@@ -225,7 +290,7 @@ export default function VocabQuestRPG({
     };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
-  }, [phase, challenge, input, bossUnlocked, mapTheme, isForest, stage]);
+  }, [phase, paused, input, bossUnlocked, mapTheme, isForest, stage]);
 
   const begin = (items) => {
     const selected = usable(items);
@@ -248,6 +313,13 @@ export default function VocabQuestRPG({
   };
 
   const startAdventure = (id = mapThemeId, items = selectedWords) => {
+    stopSpeech();
+    audioRef.current.start();
+    setDialogue(null);
+    setChallenge(null);
+    setMapExpanded(false);
+    setPinnedTargetId(null);
+    nearSoundRef.current = {id:null,time:-Infinity};
     resetSessionXp();
     setVerifiedState({ localChallenge: null, loading: true, challenge: null });
     answeredChallenge.current = null;
@@ -311,24 +383,56 @@ export default function VocabQuestRPG({
     .map(item => ({ item, distance: Math.hypot(item.x - player.x, item.y - player.y) }))
     .filter(item => item.distance < (isForest ? 58 : 78) && (!isForest || forestCanInteract(player, item.item, stage)))
     .sort((a,b) => a.distance - b.distance)[0]?.item, [availableEncounters, player, isForest, stage]);
-  const target = useMemo(() => availableEncounters
-    .filter(item => !item.special)
-    .sort((a,b) => Math.hypot(a.x-player.x,a.y-player.y) - Math.hypot(b.x-player.x,b.y-player.y))[0],
-    [availableEncounters, player]);
+  const bossTarget = useMemo(() => ({id:'boss', ...mapTheme.bossArea.boss}), [mapTheme]);
+  const target = useMemo(() => {
+    const pinned=availableEncounters.find(item=>item.id===pinnedTargetId);
+    if(pinned)return pinned;
+    if(bossUnlocked && pinnedTargetId==='boss')return bossTarget;
+    return [...availableEncounters].filter(item=>!item.special)
+      .sort((a,b)=>Math.hypot(a.x-player.x,a.y-player.y)-Math.hypot(b.x-player.x,b.y-player.y))[0]
+      || (bossUnlocked ? bossTarget : availableEncounters[0]);
+  }, [availableEncounters, player, pinnedTargetId, bossUnlocked, bossTarget]);
   const bossNear = bossUnlocked && Math.hypot(player.x - mapTheme.bossArea.boss.x, player.y - mapTheme.bossArea.boss.y) < (isForest ? 63 : 110) && (!isForest || forestCanInteract(player, mapTheme.bossArea.boss, stage));
+  const nearId = nearest?.id || (bossNear ? 'boss' : null);
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const previous=nearSoundRef.current;
+    if (!paused && nearId && nearId !== previous.id && performance.now()-previous.time>500) {
+      audioRef.current.play('nearby');
+      nearSoundRef.current={id:nearId,time:performance.now()};
+    } else if (!paused && nearId !== previous.id) nearSoundRef.current={...previous,id:nearId};
+  }, [phase, paused, nearId]);
 
-  const interact = useCallback(() => {
-    if (challenge) return;
-    if (nearest) setChallenge(nearest);
-    else if (bossNear) setChallenge({
-      id: 'boss',
-      word: encounters.find((item) => item.retry)?.word || selectedWords[0],
-      boss: true,
-      bossIndex: 0,
-      mode: 'WORD_TO_MEANING',
-    });
-  }, [challenge, nearest, bossNear, encounters, selectedWords]);
+  const interact = useCallback((id) => {
+    if (paused) return;
+    audioRef.current.unlock();
+    let selected = nearest;
+    if (typeof id === 'string') {
+      selected = availableEncounters.find(item => item.id===id
+        && Math.hypot(item.x-player.x,item.y-player.y)<(isForest?58:78)
+        && (!isForest || forestCanInteract(player,item,stage)));
+      if (!selected) { if(isForest && availableEncounters.some(item=>item.id===id)) setPinnedTargetId(id); return; }
+    }
+    const encounter = selected || (bossNear ? {
+      id: 'boss', word: encounters.find(item=>item.retry)?.word || selectedWords[0],
+      boss: true, bossIndex: 0, mode: 'WORD_TO_MEANING',
+    } : null);
+    if (!encounter) return;
+    keys.current.clear();
+    setInput({x:0,y:0}); setMoving(false);
+    audioRef.current.play('talk');
+    setDialogue(encounter);
+  }, [paused, nearest, bossNear, encounters, selectedWords, availableEncounters, player, isForest, stage]);
   interactRef.current = interact;
+  const closeDialogue = () => { stopSpeech(); setDialogue(null); };
+  const beginDialogueChallenge = () => {
+    if(!dialogue)return;
+    stopSpeech(); audioRef.current.play('talk');
+    setChallenge(dialogue); setDialogue(null);
+  };
+  const onAnswerFeedback = useCallback(correct => {
+    stopSpeech(); audioRef.current.play(correct?'correct':'wrong');
+  }, [stopSpeech]);
 
   const onChallengeDone = (correct, answerDetails, actualAnswer) => {
     const current = challenge;
@@ -368,6 +472,7 @@ export default function VocabQuestRPG({
         });
         return;
       }
+      audioRef.current.play('win');
       setFinalStats(nextStats);
       setChallenge(null);
       setPhase('result');
@@ -386,6 +491,7 @@ export default function VocabQuestRPG({
       specialsTotal: specials.length,
     }));
     setEncounters(updated);
+    if(correct && pinnedTargetId===current.id) setPinnedTargetId(null);
     setChallenge(null);
 
     if (!correct && nextStats.hearts === 0) {
@@ -394,10 +500,10 @@ export default function VocabQuestRPG({
       return;
     }
     if (!correct) setNotice({ tone: 'wrong', message: isForest ? 'Not quite — try again when ready.' : 'Not quite — try another challenge.' });
-    else if (isForest && newStage > stage) setNotice({ tone: 'success', message: FOREST_STAGES[stage].crystal + ' collected! ' + FOREST_STAGES[stage].next + ' unlocked.' });
+    else if (isForest && newStage > stage) { audioRef.current.play('unlock'); setNotice({ tone: 'success', message: FOREST_STAGES[stage].crystal + ' collected! ' + FOREST_STAGES[stage].next + ' unlocked.' }); }
     else if (recovered) setNotice({ tone: 'success', message: 'Recovered! +60 score' });
-    else if (becomesUnlocked) setNotice({ tone: 'success', message: 'BOSS UNLOCKED!' });
-    else setNotice({ tone: 'success', message: `Correct! +${nextStats.score - stats.score} score · +${nextStats.coins - stats.coins} coins` });
+    else if (becomesUnlocked) { audioRef.current.play('unlock'); setNotice({ tone: 'success', message: 'BOSS UNLOCKED!' }); }
+    else setNotice({ tone: 'success', message: `${questCharacter(current,mapTheme.id).title}: Well done! +${nextStats.score - stats.score} score · +${nextStats.coins - stats.coins} coins` });
   };
 
   if (phase === 'category') return <div className="min-h-full">
@@ -466,9 +572,9 @@ export default function VocabQuestRPG({
       bossUnlocked={bossUnlocked}
       stage={stage}
       target={target}
-      moving={moving && !challenge && Boolean(input.x || input.y)}
+      moving={moving && !paused && Boolean(input.x || input.y)}
       runFrame={runFrame}
-      onEncounter={id => { if (nearest?.id === id && !challenge) interact(); }}
+      onEncounter={interact}
     />
     <RPGHud
       mapName={mapTheme.name}
@@ -479,20 +585,25 @@ export default function VocabQuestRPG({
       hideQuest={isForest}
       onExit={isForest ? () => {
         if (!window.confirm('Leave this adventure? Your current quest progress will be lost. Vocabulary XP already earned is kept.')) return;
+        stopSpeech(); audioRef.current.stop(); setDialogue(null); setMapExpanded(false);
         setChallenge(null); setInput({ x: 0, y: 0 }); setPhase('map');
       } : undefined}
     />
-    {isForest && <ForestQuestHud stage={stage} encounters={encounters} player={player} target={target || (bossUnlocked ? mapTheme.bossArea.boss : null)} mapTheme={mapTheme} />}
-    {nearest && <RPGInteractionButton kind={nearest.special ? 'challenge' : 'talk'} onClick={interact} />}
-    {bossNear && !nearest && <RPGInteractionButton kind="boss" onClick={interact} />}
-    <VirtualJoystick onInput={challenge ? () => {} : setInput} />
+    {isForest && <ForestQuestHud stage={stage} encounters={encounters} available={availableEncounters} player={player} target={target} mapTheme={mapTheme} bossUnlocked={bossUnlocked} expanded={mapExpanded} onExpand={expandMap} onSelect={trackTarget} />}
+    {!paused && nearest && <RPGInteractionButton kind={nearest.special ? 'challenge' : 'talk'} onClick={interact} />}
+    {!paused && bossNear && !nearest && <RPGInteractionButton kind="boss" onClick={interact} />}
+    {!paused && <RPGSoundButton enabled={soundEnabled} onToggle={toggleSound} />}
+    {!paused && <VirtualJoystick onInput={value=>{ if(value.x||value.y)audioRef.current.unlock(); setInput(value); }} />}
     <RPGNotice notice={notice} />
+    {dialogue && <RPGDialogueModal encounter={dialogue} theme={mapTheme.id} onReady={beginDialogueChallenge} onClose={closeDialogue} onListen={listen}/> }
     {challenge && <RPGChallengeModal
       key={`${challenge.id}-${challenge.bossIndex || 0}-${challenge.attempt || 0}`}
       challenge={challenge}
       words={selectedWords}
       onDone={onChallengeDone}
-      onListen={play}
+      onListen={listen}
+      onFeedback={onAnswerFeedback}
+      theme={mapTheme.id}
       verifiedChallenge={verifiedQuestion} challengeLoading={challengeLoading} learningEnabled={Boolean(playerId)}
     />}
   </div>;

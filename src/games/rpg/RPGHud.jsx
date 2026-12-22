@@ -10,6 +10,8 @@ import {
   Star,
   Swords,
   X,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 
 const statItems = (stats, cleared, total) => [
@@ -69,4 +71,11 @@ export function RPGNotice({ notice }) {
       {notice.message}
     </div>
   </div>;
+}
+
+export function RPGSoundButton({enabled,onToggle}) {
+  const Icon=enabled?Volume2:VolumeX;
+  return <button type="button" aria-label={enabled?'Mute game audio':'Enable game audio'} aria-pressed={enabled} title={enabled?'Mute music and sound effects':'Enable music and sound effects'} onClick={onToggle} className="absolute bottom-[7.6rem] left-4 z-30 grid h-11 w-11 place-items-center rounded-xl border border-white/30 bg-slate-950/85 text-white shadow-lg focus-visible:ring-2 focus-visible:ring-amber-200">
+    <Icon size={21} aria-hidden="true"/>
+  </button>;
 }
