@@ -46,7 +46,7 @@ function MapLegend() {
   </div>;
 }
 
-export default function ForestQuestHud({ stage, encounters, available, player, target, mapTheme, bossUnlocked, expanded, onExpand, onSelect, compact = false }) {
+export default function ForestQuestHud({ stage, encounters, available, player, target, mapTheme, bossUnlocked, expanded, onExpand, onSelect, compact = false, dailyXp = null }) {
   const group = encounters.filter(item => !item.special && item.stage === stage);
   const cleared = group.filter(item => item.cleared).length;
   const current = mapTheme.quest.stages[stage];
@@ -69,6 +69,7 @@ export default function ForestQuestHud({ stage, encounters, available, player, t
         {mapTheme.quest.stages.map((step,i) => <span key={step.name} title={step.crystal} className={`flex h-6 flex-1 items-center justify-center rounded-md border ${i < stage ? 'border-white/50 bg-white/10' : 'border-white/10 bg-black/40'}`} style={{ color: i < stage ? step.color : '#64748b' }}><Gem size={15} fill={i < stage ? step.color : 'none'} /></span>)}
       </div>
       {!compact && <p className="mt-1.5 text-[11px] font-semibold leading-tight sm:text-xs">{current ? `Help the guides · ${cleared}/${group.length}` : 'Follow the trail to the Guardian.'}</p>}
+      {!compact && dailyXp!==null && <p className="mt-1 text-[11px] font-black text-emerald-300">Adventure XP: {dailyXp}/40</p>}
       {!compact && current && <p className="mt-1 text-[10px] leading-tight text-slate-300">Unlock: {current.next}</p>}
       {!compact && goal && <div className="mt-1.5 flex items-center gap-1.5 border-t border-white/10 pt-1.5 text-[10px] font-bold text-amber-200"><MapPin size={12} className="shrink-0"/><span className="truncate">Next: {goal.name}</span></div>}
     </section>

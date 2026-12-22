@@ -9,6 +9,8 @@ import { questCharacter } from './rpg/questCharacters';
 import RPGMap from './rpg/RPGMap';
 import RPGMapSelector from './rpg/RPGMapSelector';
 import RPGResultScreen from './rpg/RPGResultScreen';
+import RPGAdventureLeague from './rpg/RPGAdventureLeague';
+import useRpgAdventureLeague from '../hooks/useRpgAdventureLeague';
 import { LearningXpToast } from '../components/LearningXpBadge';
 import useLearningXp from '../hooks/useLearningXp';
 import { challengeMatchesWord } from '../services/verifiedChallengeHelpers';
@@ -60,6 +62,11 @@ export default function VocabQuestRPG({
   WordSelectionScreen,
 }) {
   const [phase, setPhase] = useState('category');
+  const [dailyAdventure,setDailyAdventure]=useState(false);
+  const league=useRpgAdventureLeague(playerId,phase);
+  const bossBadgeKey=playerId?'evm_rpg_boss_slayer_'+playerId:null;
+  const [bossSlayer,setBossSlayer]=useState(false);
+  useEffect(()=>{try{setBossSlayer(Boolean(bossBadgeKey&&localStorage.getItem(bossBadgeKey)));}catch{setBossSlayer(false);}},[bossBadgeKey]);
   const [folderIds, setFolderIds] = useState([]);
   const [selectedWords, setSelectedWords] = useState([]);
   const [error, setError] = useState('');
@@ -293,9 +300,20 @@ export default function VocabQuestRPG({
       setError('Choose up to 20 vocabulary items for Vocab Quest.');
       return;
     }
+    setDailyAdventure(false);
     setSelectedWords(selected);
     setError('');
     setPhase('map');
+  };
+
+  const beginDailyAdventure=async()=>{
+    const fresh=await league.refresh();
+    if(fresh?.status!=='ready')return;
+    const selected=fresh.tasks.map(t=>({id:t.word_id,word:t.word,meaning:t.meaning||'',mandarin:t.mandarin||''}));
+    if(selected.length<3||selected.some(w=>!isUsableRpgWord(w))){
+      setError('Some assigned words are unavailable. Please try again later.');return;
+    }
+    setDailyAdventure(true);setFolderIds([]);setSelectedWords(selected);setError('');setPhase('map');
   };
 
   const chooseMap = (id) => {
@@ -456,6 +474,8 @@ export default function VocabQuestRPG({
         return;
       }
       audioRef.current.play('win');
+      setBossSlayer(true);
+      try{if(bossBadgeKey)localStorage.setItem(bossBadgeKey,'1');}catch{/* device storage unavailable */}
       setFinalStats(nextStats);
       setChallenge(null);
       setPhase('result');
@@ -488,6 +508,7 @@ export default function VocabQuestRPG({
         <ArrowLeft size={18} aria-hidden="true" /> Back to Games
       </button>
     </div>
+    {playerId && <div className="px-4"><RPGAdventureLeague {...league} onRefresh={league.refresh} onDaily={beginDailyAdventure} bossSlayer={bossSlayer}/>{error&&<p role="alert" className="mb-3 rounded-xl bg-amber-50 p-3 text-sm font-bold text-amber-800">{error}</p>}<h2 className="mx-auto mb-3 max-w-3xl text-lg font-black text-slate-800">Free practice</h2></div>}
     <CategorySelectionScreen words={words} folders={folders} title="Vocab Quest: Category" onSelect={(ids) => { setFolderIds(ids); setPhase('setup'); }} />
   </div>;
 
@@ -513,7 +534,8 @@ export default function VocabQuestRPG({
     selectedId={mapThemeId}
     onSelect={chooseMap}
     onStart={() => startAdventure()}
-    onBack={() => setPhase('setup')}
+    onBack={() => setPhase(dailyAdventure?'category':'setup')}
+    dailyAdventure={dailyAdventure}
   />;
 
   if (phase === 'result' || phase === 'gameover') {
@@ -531,7 +553,8 @@ export default function VocabQuestRPG({
       learningEnabled={Boolean(playerId)}
       mapName={mapTheme.name}
       onPlayAgain={() => startAdventure(mapTheme.id, selectedWords)}
-      onChangeWords={() => setPhase('setup')}
+      leaguePanel={playerId?<RPGAdventureLeague {...league} onRefresh={league.refresh} bossSlayer={bossSlayer}/>:null}
+      onChangeWords={() => setPhase(dailyAdventure?'category':'setup')}
       onBack={onBackToGames}
     /></>;
   }
@@ -565,7 +588,7 @@ export default function VocabQuestRPG({
         setChallenge(null); setInput({ x: 0, y: 0 }); setPhase('map');
       }}
     />
-    <ForestQuestHud compact={player.y-camera.y < 250} stage={stage} encounters={encounters} available={availableEncounters} player={player} target={target} mapTheme={mapTheme} bossUnlocked={bossUnlocked} expanded={mapExpanded} onExpand={expandMap} onSelect={trackTarget} />
+    <ForestQuestHud dailyXp={dailyAdventure&&league.data?.status==='ready'?league.data.today_xp:null} compact={player.y-camera.y < 250} stage={stage} encounters={encounters} available={availableEncounters} player={player} target={target} mapTheme={mapTheme} bossUnlocked={bossUnlocked} expanded={mapExpanded} onExpand={expandMap} onSelect={trackTarget} />
     {!paused && nearest && <RPGInteractionButton kind={nearest.special ? 'challenge' : 'talk'} onClick={interact} />}
     {!paused && bossNear && !nearest && <RPGInteractionButton kind="boss" onClick={interact} />}
     {!paused && <RPGSoundButton enabled={soundEnabled} onToggle={toggleSound} />}
