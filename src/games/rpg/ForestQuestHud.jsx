@@ -46,7 +46,7 @@ function MapLegend() {
   </div>;
 }
 
-export default function ForestQuestHud({ stage, encounters, available, player, target, mapTheme, bossUnlocked, expanded, onExpand, onSelect }) {
+export default function ForestQuestHud({ stage, encounters, available, player, target, mapTheme, bossUnlocked, expanded, onExpand, onSelect, compact = false }) {
   const group = encounters.filter(item => !item.special && item.stage === stage);
   const cleared = group.filter(item => item.cleared).length;
   const current = mapTheme.quest.stages[stage];
@@ -61,23 +61,23 @@ export default function ForestQuestHud({ stage, encounters, available, player, t
     return()=>window.removeEventListener('keydown',escape);
   },[expanded,onExpand]);
   return <>
-    <section aria-label={`${mapTheme.name} quest progress`} className="pointer-events-none absolute left-2 top-[4.1rem] z-20 w-[min(51vw,17rem)] rounded-xl border border-amber-200/20 bg-slate-950/90 px-2.5 py-2 text-white shadow-xl sm:left-4 sm:top-[4.5rem] sm:px-4">
+    <section aria-label={`${mapTheme.name} quest progress`} className={`pointer-events-none absolute left-2 top-[4.1rem] z-20 ${compact ? 'max-w-[42vw]' : 'w-[min(51vw,17rem)]'} rounded-xl border border-amber-200/20 bg-slate-950/90 px-2.5 py-2 text-white shadow-xl sm:left-4 sm:top-[4.5rem] sm:px-4`}>
       <div className="mb-1 flex items-center gap-1.5 text-xs font-bold text-amber-200">
         {stage === 3 ? <Swords size={15} /> : <Compass size={15} />} {current?.name || mapTheme.quest.gates.at(-1).name}
       </div>
       <div className="flex gap-1.5" aria-label={`${stage} of 3 crystals collected`}>
         {mapTheme.quest.stages.map((step,i) => <span key={step.name} title={step.crystal} className={`flex h-6 flex-1 items-center justify-center rounded-md border ${i < stage ? 'border-white/50 bg-white/10' : 'border-white/10 bg-black/40'}`} style={{ color: i < stage ? step.color : '#64748b' }}><Gem size={15} fill={i < stage ? step.color : 'none'} /></span>)}
       </div>
-      <p className="mt-1.5 text-[11px] font-semibold leading-tight sm:text-xs">{current ? `Help the guides · ${cleared}/${group.length}` : 'Follow the trail to the Guardian.'}</p>
-      {current && <p className="mt-1 text-[10px] leading-tight text-slate-300">Unlock: {current.next}</p>}
-      {goal && <div className="mt-1.5 flex items-center gap-1.5 border-t border-white/10 pt-1.5 text-[10px] font-bold text-amber-200"><MapPin size={12} className="shrink-0"/><span className="truncate">Next: {goal.name}</span></div>}
+      {!compact && <p className="mt-1.5 text-[11px] font-semibold leading-tight sm:text-xs">{current ? `Help the guides · ${cleared}/${group.length}` : 'Follow the trail to the Guardian.'}</p>}
+      {!compact && current && <p className="mt-1 text-[10px] leading-tight text-slate-300">Unlock: {current.next}</p>}
+      {!compact && goal && <div className="mt-1.5 flex items-center gap-1.5 border-t border-white/10 pt-1.5 text-[10px] font-bold text-amber-200"><MapPin size={12} className="shrink-0"/><span className="truncate">Next: {goal.name}</span></div>}
     </section>
-    <aside className="absolute right-2 top-[4.1rem] z-20 w-[min(40vw,13rem)] rounded-xl border border-white/20 bg-slate-950/90 p-1.5 text-white shadow-xl sm:right-4 sm:top-[4.5rem]">
+    <aside className={`absolute right-2 top-[4.1rem] z-20 ${compact ? 'w-[100px] sm:w-[130px]' : 'w-[min(40vw,13rem)]'} rounded-xl border border-white/20 bg-slate-950/90 p-1.5 text-white shadow-xl sm:right-4 sm:top-[4.5rem]`}>
       <button type="button" aria-label="Open full quest map" aria-expanded={expanded} onClick={()=>onExpand(true)} className="block w-full text-left">
         <div className="flex items-center justify-between gap-1 px-1 pb-1 text-[10px] font-black uppercase tracking-wider sm:text-xs"><span className="flex items-center gap-1"><MapPin size={12} /> Map · {active.length}</span><Maximize2 size={13}/></div>
         <MiniMap stage={stage} player={player} target={target} mapTheme={mapTheme} markers={markers}/>
       </button>
-      <MapLegend/>
+      {!compact && <MapLegend/>}
     </aside>
     {expanded && <div role="dialog" aria-modal="true" aria-label="Full quest map" className="absolute inset-0 z-[45] flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-sm">
       <section className="max-h-[94%] w-full max-w-lg overflow-y-auto rounded-2xl border border-amber-100/30 bg-slate-950 p-3 text-white shadow-2xl sm:p-4">

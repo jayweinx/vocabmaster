@@ -565,7 +565,7 @@ export default function VocabQuestRPG({
         setChallenge(null); setInput({ x: 0, y: 0 }); setPhase('map');
       }}
     />
-    {<ForestQuestHud stage={stage} encounters={encounters} available={availableEncounters} player={player} target={target} mapTheme={mapTheme} bossUnlocked={bossUnlocked} expanded={mapExpanded} onExpand={expandMap} onSelect={trackTarget} />}
+    <ForestQuestHud compact={player.y-camera.y < 250} stage={stage} encounters={encounters} available={availableEncounters} player={player} target={target} mapTheme={mapTheme} bossUnlocked={bossUnlocked} expanded={mapExpanded} onExpand={expandMap} onSelect={trackTarget} />
     {!paused && nearest && <RPGInteractionButton kind={nearest.special ? 'challenge' : 'talk'} onClick={interact} />}
     {!paused && bossNear && !nearest && <RPGInteractionButton kind="boss" onClick={interact} />}
     {!paused && <RPGSoundButton enabled={soundEnabled} onToggle={toggleSound} />}
