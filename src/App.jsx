@@ -20,6 +20,10 @@ import { flushPendingLearningAttempts, getMyXpSummary } from './services/learnin
 import useLearningXp from './hooks/useLearningXp';
 import { challengeMatchesWord, optionCorrectForWord, quizServerType } from './services/verifiedChallengeHelpers';
 
+// Temporarily hide Vocab Maze until its gameplay is redesigned.
+// Flip this flag to true to restore the existing game and its data.
+const ENABLE_VOCAB_MAZE = false;
+
 const normalizeAnswer = (text) => String(text || '')
           .trim()
           .toLowerCase()
@@ -2059,7 +2063,7 @@ const normalizeAnswer = (text) => String(text || '')
             return <VocabQuestRPG words={words} folders={folders} setIsDirty={setIsDirty} username={username} playerId={playerId} onBackToGames={returnToHub} CategorySelectionScreen={CategorySelectionScreen} WordSelectionScreen={WordSelectionScreen} />;
           }
 
-          if (selectedGame === 'maze') {
+          if (ENABLE_VOCAB_MAZE && selectedGame === 'maze') {
             return <VocabMazeMode words={words} folders={folders} setIsDirty={setIsDirty} username={username} playerId={playerId} onBackToGames={returnToHub} />;
           }
 
@@ -2073,7 +2077,7 @@ const normalizeAnswer = (text) => String(text || '')
               actionLabel: 'Play',
               available: true
             },
-            {
+            ...(ENABLE_VOCAB_MAZE ? [{
               id: 'maze',
               icon: '🕸️',
               title: 'Vocab Maze',
@@ -2081,7 +2085,7 @@ const normalizeAnswer = (text) => String(text || '')
               status: 'Available',
               actionLabel: 'Play',
               available: true
-            },
+            }] : []),
             {
               id: 'arena',
               icon: '⚔️',
