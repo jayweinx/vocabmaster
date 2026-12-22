@@ -3,7 +3,7 @@ import { questCharacter } from './questCharacters.js';
 // Render exactly the encounters that the player can reach in the current
 // phase. Cleared guides in the current area stay as check marks; future
 // stages are hidden until the corresponding bridge has opened.
-export function questMapMarkers({ encounters, available, stage, bossUnlocked, bossPosition }) {
+export function questMapMarkers({ encounters, available, stage, bossUnlocked, bossPosition, theme = 'forest' }) {
   const ready = new Set(available.map(item => item.id));
   const markers = encounters
     .filter(item => item.stage === stage || (item.special && item.stage <= stage))
@@ -11,7 +11,7 @@ export function questMapMarkers({ encounters, available, stage, bossUnlocked, bo
       id: item.id, x: item.x, y: item.y,
       kind: item.mode === 'MATCH' ? 'treasure' : item.special ? 'bonus' : 'guide',
       state: item.cleared ? 'done' : ready.has(item.id) ? 'ready' : 'waiting',
-      name: questCharacter(item).title,
+      name: questCharacter(item,theme).title,
       number: /^npc-\d+$/.test(item.id) ? Number(item.id.split('-')[1])+1 : null,
     }));
   if (bossUnlocked && bossPosition) markers.push({ id: 'boss', ...bossPosition, kind: 'boss', state: 'ready', name: 'Word Guardian' });

@@ -1,3 +1,4 @@
+import { createQuestTerrain, questEncounters, questStage } from './questTerrain.js';
 // Forest artwork is 1800×1200. All geometry is traced in source-image
 // coordinates, then scaled with the image to the existing 2175×1450 world.
 const SCALE = 2175 / 1800;
@@ -47,74 +48,9 @@ export const FOREST_GATES = [
 ];
 export const FOREST_SPECIALS = { chest: point([330,789]), phrase: point([932,258]) };
 
-const segmentDistanceSq = (p, a, b) => {
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
-  return (p.x - (a.x + dx * t)) ** 2 + (p.y - (a.y + dy * t)) ** 2;
-};
-const segments = FOREST_TRAILS.flatMap(t => t.points.slice(1).map((b, i) => {
-  const a = t.points[i], r = t.radius;
-  return { a, b, stage: t.stage, r2: r*r, minX: Math.min(a.x,b.x)-r, maxX: Math.max(a.x,b.x)+r, minY: Math.min(a.y,b.y)-r, maxY: Math.max(a.y,b.y)+r };
-}));
-const inside = (p, stage) => segments.some(s => s.stage <= stage &&
-  p.x >= s.minX && p.x <= s.maxX && p.y >= s.minY && p.y <= s.maxY &&
-  segmentDistanceSq(p, s.a, s.b) <= s.r2);
-const footprint = Array.from({length: 8}, (_, i) => [Math.cos(i*Math.PI/4), Math.sin(i*Math.PI/4)]);
-
-// Collision checks the whole player's footprint. The artist's trees, cliffs,
-// foliage and water outside the trail never count as walkable ground.
-export function forestWalkable(p, stage = 0, radius = 7) {
-  if (!Number.isFinite(p.x) || !Number.isFinite(p.y) ||
-      p.x < radius || p.y < radius || p.x > FOREST_WORLD.width - radius || p.y > FOREST_WORLD.height - radius) return false;
-  return inside(p, stage) && footprint.every(([x,y]) => inside({ x: p.x + x * radius, y: p.y + y * radius }, stage));
-}
-
-export function forestCanInteract(from, to, stage) {
-  const distance = Math.hypot(to.x-from.x, to.y-from.y);
-  const steps = Math.ceil(distance/8);
-  for (let i=1; i<steps; i++) {
-    if (!forestWalkable({x: from.x + (to.x-from.x)*i/steps, y: from.y + (to.y-from.y)*i/steps}, stage, 0)) return false;
-  }
-  return forestWalkable(to, stage, 0);
-}
-
-export function moveForestPlayer(position, input, distance, stage) {
-  const magnitude = Math.hypot(input.x, input.y);
-  if (!magnitude || !(distance > 0)) return position;
-  const factor = Math.min(1, magnitude) / magnitude;
-  const dx = input.x * factor * distance, dy = input.y * factor * distance;
-  // Small steps prevent crossing narrow barriers even after a frame hitch.
-  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 4));
-  let p = position;
-  for (let i = 0; i < steps; i++) {
-    const next = { x: p.x + dx / steps, y: p.y + dy / steps };
-    if (forestWalkable(next, stage)) p = next;
-    else {
-      const x = { x: next.x, y: p.y };
-      if (forestWalkable(x, stage)) p = x;
-      const y = { x: p.x, y: next.y };
-      if (forestWalkable(y, stage)) p = y;
-    }
-  }
-  return p;
-}
-
-// Sequential crystals are based on correct answers, not awarded simply for
-// reaching a marker. Every selected word (3–20) gets its own encounter.
-export function forestEncounters(words, questionMode) {
-  const n = words.length;
-  const counts = [Math.ceil(n / 3), Math.ceil((n - Math.ceil(n / 3)) / 2)];
-  return words.map((word, index) => {
-    const stage = index < counts[0] ? 0 : index < counts[0] + counts[1] ? 1 : 2;
-    const slot = index - (stage === 0 ? 0 : stage === 1 ? counts[0] : counts[0] + counts[1]);
-    return { id: 'npc-' + index, word, ...FOREST_STAGES[stage].positions[slot], stage, special: false, cleared: false, retry: null, mode: questionMode(word, index) };
-  });
-}
-export function forestStage(encounters) {
-  const normal = encounters.filter(item => !item.special);
-  for (let stage = 0; stage < FOREST_STAGES.length; stage++) {
-    const group = normal.filter(item => item.stage === stage);
-    if (!group.length || group.some(item => !item.cleared)) return stage;
-  }
-  return 3;
-}
+export const FOREST_TERRAIN = createQuestTerrain(FOREST_WORLD, FOREST_TRAILS);
+export const forestWalkable = FOREST_TERRAIN.walkable;
+export const forestCanInteract = FOREST_TERRAIN.canInteract;
+export const moveForestPlayer = FOREST_TERRAIN.move;
+export const forestEncounters = (words, questionMode) => questEncounters(words, questionMode, FOREST_STAGES);
+export const forestStage = questStage;
