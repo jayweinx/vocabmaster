@@ -5,31 +5,11 @@ import { getSentenceBuilderMeaningLines } from '../../quiz/sentenceBuilderHelper
 import { correctAnswerText } from './rpgHelpers';
 import RPGSprite from './RPGSprite';
 import { optionCorrectForWord } from '../../services/verifiedChallengeHelpers';
+import { questCharacter } from './questCharacters';
 
 const shuffle = (items) => [...items].sort(() => Math.random() - 0.5);
 
-const challengePresentation = (challenge) => {
-  if (challenge.boss) return { title: 'Word Guardian', type: 'Boss Challenge', sprite: 'guardian' };
-  if (challenge.mode === 'MATCH') return { title: 'Treasure Keeper', type: 'Treasure Match', sprite: 'chestClosed' };
-  if (challenge.mode === 'SENTENCE_BUILDER') return { title: 'Sentence Mentor', type: 'Sentence Builder', sprite: 'mentor' };
-  const characters = [
-    ['Village Guide', 'villager'],
-    ['Trail Ranger', 'ranger'],
-    ['Word Merchant', 'merchant'],
-    ['Campus Scholar', 'scholar'],
-    ['Friendly Listener', 'listener'],
-  ];
-  const index = Number(String(challenge.id || '').split('-').pop()) || 0;
-  const [title, sprite] = characters[index % characters.length];
-  const labels = {
-    WORD_TO_MEANING: 'Choose the Meaning',
-    MEANING_TO_WORD: 'Choose the Word',
-    AUDIO_TO_MEANING: 'Listening Challenge',
-  };
-  return { title, type: labels[challenge.mode] || 'Vocabulary Challenge', sprite };
-};
-
-export default function RPGChallengeModal({ challenge, words, onDone, onListen, verifiedChallenge, challengeLoading, learningEnabled }) {
+export default function RPGChallengeModal({ challenge, words, onDone, onListen, verifiedChallenge, challengeLoading, learningEnabled, onFeedback, theme }) {
   const [selected, setSelected] = useState(null);
   const [feedback, setFeedback] = useState(null);
   const [matches, setMatches] = useState({});
@@ -37,7 +17,7 @@ export default function RPGChallengeModal({ challenge, words, onDone, onListen, 
   const timerRef = useRef(null);
   const target = challenge.word;
   const lines = getSentenceBuilderMeaningLines(target);
-  const presentation = challengePresentation(challenge);
+  const presentation = questCharacter(challenge,theme);
   const options = useMemo(() => shuffle([target, ...shuffle(words.filter((word) => word.id !== target.id)).slice(0, 3)]), [target, words]);
   const matchMeanings = useMemo(() => shuffle(challenge.pairs || words.slice(0, 3)), [challenge.id, challenge.attempt, challenge.pairs, words]);
   const pairWords = challenge.pairs || words.slice(0, 3);
@@ -57,6 +37,7 @@ export default function RPGChallengeModal({ challenge, words, onDone, onListen, 
     if (finished) return;
     setFinished(true);
     setFeedback(correct);
+    onFeedback?.(correct);
     timerRef.current = setTimeout(() => onDone(correct, answerDetails, actualAnswer), correct ? 1100 : 1900);
   };
   const optionText = (word) => challenge.mode === 'MEANING_TO_WORD' ? word.word : [word.meaning, word.mandarin].filter(Boolean).join(' · ');
@@ -122,3 +103,4 @@ export default function RPGChallengeModal({ challenge, words, onDone, onListen, 
     </div>
   </div>;
 }
+

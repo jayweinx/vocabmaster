@@ -5,16 +5,11 @@ import RPGPlayerSprite from './RPGPlayerSprite';
 import { PLAYER_SIZE, PLAYER_FOOT_Y } from './runAnimation';
 import { FOREST_GATES, FOREST_TRAILS } from './forestQuest';
 
-const npcSprites = ['villager', 'ranger', 'merchant', 'scholar', 'listener', 'mentor'];
+import { questCharacter } from './questCharacters';
 const assetUrl = (path) => `${import.meta.env.BASE_URL}${String(path || '').replace(/^\//, '')}`;
 
-const encounterSprite = (encounter, index) => {
-  if (encounter.mode === 'MATCH') return encounter.cleared ? 'chestOpen' : 'chestClosed';
-  if (encounter.mode === 'SENTENCE_BUILDER') return 'mentor';
-  return npcSprites[index % npcSprites.length];
-};
-
-function Encounter({ encounter, index, highlighted, forest, onEncounter }) {
+function Encounter({ encounter, highlighted, forest, theme, onEncounter }) {
+  const npc = questCharacter(encounter,theme);
   const isChest = encounter.mode === 'MATCH';
   const size = isChest ? 76 : 64;
   return <div
@@ -23,9 +18,9 @@ function Encounter({ encounter, index, highlighted, forest, onEncounter }) {
   >
     {forest && <div className={`absolute bottom-1 left-1/2 h-3 w-10 -translate-x-1/2 rounded-[50%] ${highlighted ? 'bg-amber-300/60 ring-2 ring-amber-100/80' : 'bg-black/25'}`} />}
     {forest && !encounter.cleared && <span aria-hidden="true" className={`absolute -top-5 left-1/2 z-10 grid h-7 w-7 -translate-x-1/2 place-items-center rounded-full border-2 border-amber-50 bg-amber-400 text-amber-950 shadow-lg ${highlighted ? 'motion-safe:animate-bounce' : ''}`}>{isChest ? <Gem size={16} /> : <b>!</b>}</span>}
-    <button type="button" tabIndex={-1} aria-label={isChest ? 'Treasure chest' : forest ? 'Forest guide' : 'Challenge character'} className="relative block h-full w-full" onClick={() => onEncounter?.(encounter.id)}>
+    <button type="button" tabIndex={-1} aria-label={isChest ? 'Treasure chest' : npc.title} className="relative block h-full w-full" onClick={() => onEncounter?.(encounter.id)}>
       <RPGSprite
-        name={encounterSprite(encounter, index)}
+        name={npc.sprite}
         size={size}
         label={isChest ? (encounter.cleared ? 'Opened treasure chest' : 'Treasure challenge') : encounter.cleared ? 'Completed character' : 'Challenge character'}
         className={encounter.cleared && !isChest ? 'opacity-90 saturate-75' : ''}
@@ -109,7 +104,7 @@ function RPGMap({ mapTheme, camera, player, facing, encounters, bossUnlocked, st
       <RPGSprite name="portal" size={148} label="Boss portal" className="absolute opacity-80 motion-safe:animate-pulse" style={{ left: mapTheme.bossArea.boss.x - 74, top: mapTheme.bossArea.boss.y - 112 }} />
       <RPGSprite name={bossUnlocked ? 'gateUnlocked' : 'gateLocked'} size={gateSize} label={bossUnlocked ? 'Unlocked Boss Gate' : 'Locked Boss Gate'} className="absolute drop-shadow-2xl" style={{ left: gateCenter.x - gateSize / 2, top: gateCenter.y - gateSize * 0.72 }} />
     </>}
-    {encounters.map((encounter, index) => <Encounter key={encounter.id} encounter={encounter} index={index} highlighted={target?.id === encounter.id} forest={forest} onEncounter={onEncounter} />)}
+    {encounters.map(encounter => <Encounter key={encounter.id} encounter={encounter} highlighted={target?.id === encounter.id} forest={forest} theme={mapTheme.id} onEncounter={onEncounter} />)}
     <RPGSprite
       name="guardian"
       size={92}
