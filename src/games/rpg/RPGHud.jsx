@@ -58,7 +58,7 @@ export function RPGInteractionButton({ kind = 'talk', onClick }) {
   >
     <Icon size={20} aria-hidden="true" />
     {label}
-    <span className="hidden rounded-lg bg-black/10 px-2 py-1 text-[10px] sm:inline">E / SPACE</span>
+    <span className="hidden rounded-lg bg-black/10 px-2 py-1 text-[10px] sm:inline">ENTER / E / SPACE</span>
   </button>;
 }
 
