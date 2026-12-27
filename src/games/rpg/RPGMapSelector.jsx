@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ArrowLeft, CheckCircle2, Compass, Play } from 'lucide-react';
 import { RPG_MAP_THEMES } from './mapThemes';
 
 const assetUrl = (path) => `${import.meta.env.BASE_URL}${String(path || '').replace(/^\//, '')}`;
 
 export default function RPGMapSelector({ selectedId, onSelect, onStart, onBack, dailyAdventure = false }) {
+  const startRef = useRef(null);
+  useEffect(() => { startRef.current?.focus({ preventScroll: true }); }, []);
   const selectedMap = RPG_MAP_THEMES.find((theme) => theme.id === selectedId) || RPG_MAP_THEMES[0];
   return <div className="min-h-full overflow-y-auto bg-sky-100 px-4 py-6 sm:px-6 sm:py-10">
     <div className="mx-auto max-w-6xl">
@@ -38,7 +40,7 @@ export default function RPGMapSelector({ selectedId, onSelect, onStart, onBack, 
       </div>
 
       <div className="mt-7 flex justify-center">
-        <button type="button" onClick={onStart} className="inline-flex min-h-12 items-center gap-2 rounded-2xl bg-indigo-600 px-8 py-3 font-black text-white shadow-lg shadow-indigo-200 transition hover:bg-indigo-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300">
+        <button ref={startRef} type="button" onClick={onStart} className="inline-flex min-h-12 items-center gap-2 rounded-2xl bg-indigo-600 px-8 py-3 font-black text-white shadow-lg shadow-indigo-200 transition hover:bg-indigo-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300">
           <Play size={20} fill="currentColor" aria-hidden="true" /> Begin {selectedMap.name}
         </button>
       </div>
