@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Compass, Gem, Gift, Lock, MapPin, Maximize2, Swords, X, Check, ChevronRight } from 'lucide-react';
 import { clusterQuestMarkers, questMapMarkers } from './questMap';
+import { focusDialog, handleRpgDialogKeyDown } from './rpgKeyboard';
 
 const assetUrl = path => `${import.meta.env.BASE_URL}${String(path).replace(/^\//, '')}`;
 const position = (p, world) => ({ left: `${100 * p.x / world.width}%`, top: `${100 * p.y / world.height}%` });
@@ -54,12 +55,8 @@ export default function ForestQuestHud({ stage, encounters, available, player, t
   const active = markers.filter(m=>m.state==='ready');
   const goal = active.find(m=>m.id===target?.id);
   const sortedActive = expanded ? [...active].sort((a,b)=>Math.hypot(a.x-player.x,a.y-player.y)-Math.hypot(b.x-player.x,b.y-player.y)) : [];
-  useEffect(()=>{
-    if(!expanded)return undefined;
-    const escape=event=>{if(event.key==='Escape'){event.preventDefault();onExpand(false);}};
-    window.addEventListener('keydown',escape);
-    return()=>window.removeEventListener('keydown',escape);
-  },[expanded,onExpand]);
+  const dialogRef = useRef(null);
+  useEffect(() => { if (expanded) focusDialog(dialogRef.current, '[data-rpg-map-close]'); }, [expanded]);
   return <>
     <section aria-label={`${mapTheme.name} quest progress`} className={`pointer-events-none absolute left-2 top-[4.1rem] z-20 ${compact ? 'max-w-[42vw]' : 'w-[min(51vw,17rem)]'} rounded-xl border border-amber-200/20 bg-slate-950/90 px-2.5 py-2 text-white shadow-xl sm:left-4 sm:top-[4.5rem] sm:px-4`}>
       <div className="mb-1 flex items-center gap-1.5 text-xs font-bold text-amber-200">
@@ -74,15 +71,15 @@ export default function ForestQuestHud({ stage, encounters, available, player, t
       {!compact && goal && <div className="mt-1.5 flex items-center gap-1.5 border-t border-white/10 pt-1.5 text-[10px] font-bold text-amber-200"><MapPin size={12} className="shrink-0"/><span className="truncate">Next: {goal.name}</span></div>}
     </section>
     <aside className={`absolute right-2 top-[4.1rem] z-20 ${compact ? 'w-[100px] sm:w-[130px]' : 'w-[min(40vw,13rem)]'} rounded-xl border border-white/20 bg-slate-950/90 p-1.5 text-white shadow-xl sm:right-4 sm:top-[4.5rem]`}>
-      <button type="button" aria-label="Open full quest map" aria-expanded={expanded} onClick={()=>onExpand(true)} className="block w-full text-left">
+      <button type="button" aria-label="Open full quest map" title="Open full quest map (M)" aria-expanded={expanded} onClick={()=>onExpand(true)} className="block w-full text-left">
         <div className="flex items-center justify-between gap-1 px-1 pb-1 text-[10px] font-black uppercase tracking-wider sm:text-xs"><span className="flex items-center gap-1"><MapPin size={12} /> Map · {active.length}</span><Maximize2 size={13}/></div>
         <MiniMap stage={stage} player={player} target={target} mapTheme={mapTheme} markers={markers}/>
       </button>
       {!compact && <MapLegend/>}
     </aside>
-    {expanded && <div role="dialog" aria-modal="true" aria-label="Full quest map" className="absolute inset-0 z-[45] flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-sm">
+    {expanded && <div ref={dialogRef} tabIndex={-1} onKeyDown={event => handleRpgDialogKeyDown(event, dialogRef.current, () => onExpand(false))} role="dialog" aria-modal="true" aria-label="Full quest map" className="absolute inset-0 z-[45] flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-sm">
       <section className="max-h-[94%] w-full max-w-lg overflow-y-auto rounded-2xl border border-amber-100/30 bg-slate-950 p-3 text-white shadow-2xl sm:p-4">
-        <header className="mb-3 flex items-center justify-between"><div><h2 className="flex items-center gap-2 text-lg font-black"><MapPin size={20} className="text-amber-300"/> {mapTheme.name}</h2><p className="text-xs text-slate-300">Select a guide or bonus to track.</p></div><button type="button" aria-label="Close quest map" onClick={()=>onExpand(false)} className="grid h-10 w-10 place-items-center rounded-full bg-white/10"><X size={22}/></button></header>
+        <header className="mb-3 flex items-center justify-between"><div><h2 className="flex items-center gap-2 text-lg font-black"><MapPin size={20} className="text-amber-300"/> {mapTheme.name}</h2><p className="text-xs text-slate-300">Select a guide or bonus to track.</p></div><button type="button" aria-label="Close quest map" data-rpg-map-close onClick={()=>onExpand(false)} className="grid h-10 w-10 place-items-center rounded-full bg-white/10"><X size={22}/></button></header>
         <MiniMap stage={stage} player={player} target={target} mapTheme={mapTheme} markers={markers} expanded onSelect={onSelect}/>
         <MapLegend/>
         <div className="mt-4 flex items-center justify-between border-b border-white/10 pb-2"><h3 className="text-sm font-black">Available quests</h3><span className="text-xs text-amber-200">{active.length} remaining</span></div>
