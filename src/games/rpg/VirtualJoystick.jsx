@@ -27,6 +27,7 @@ export default function VirtualJoystick({ onInput }) {
     ref={ref}
     role="application"
     aria-label="Movement joystick"
+    title="Click or drag to move"
     onPointerDown={(event) => {
       event.currentTarget.setPointerCapture(event.pointerId);
       update(event);
@@ -35,7 +36,7 @@ export default function VirtualJoystick({ onInput }) {
     onPointerUp={stop}
     onPointerCancel={stop}
     onLostPointerCapture={stop}
-    className="absolute bottom-4 left-4 z-30 h-24 w-24 touch-none rounded-full border-4 border-white/70 bg-slate-900/55 shadow-xl backdrop-blur-sm [@media(pointer:fine)_and_(min-width:1024px)]:hidden"
+    className="absolute bottom-4 left-4 z-30 h-24 w-24 touch-none rounded-full border-4 border-white/70 bg-slate-900/55 shadow-xl backdrop-blur-sm [@media(pointer:fine)_and_(min-width:1024px)]:cursor-grab active:cursor-grabbing"
   >
     <div
       className="absolute left-1/2 top-1/2 grid h-10 w-10 place-items-center rounded-full bg-white text-indigo-700 shadow-md"
