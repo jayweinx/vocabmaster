@@ -15,6 +15,7 @@ import { LearningXpToast } from '../components/LearningXpBadge';
 import useLearningXp from '../hooks/useLearningXp';
 import { challengeMatchesWord } from '../services/verifiedChallengeHelpers';
 import VirtualJoystick from './rpg/VirtualJoystick';
+import { isActivationKey, isNativeActivationTarget, isTextEntry } from './rpg/rpgKeyboard';
 import { advanceRunDistance, facingForMovement, runFrameForDistance } from './rpg/runAnimation';
 import { questEncounters, questStage } from './rpg/questTerrain';
 import ForestQuestHud from './rpg/ForestQuestHud';
@@ -213,6 +214,10 @@ export default function VocabQuestRPG({
   }, [phase, finalStats]);
 
   useEffect(() => {
+    if (phase === 'playing' && !paused) areaRef.current?.focus({ preventScroll: true });
+  }, [phase, paused]);
+
+  useEffect(() => {
     if (phase !== 'playing' || paused) return undefined;
     const update = () => {
       const held = keys.current;
@@ -226,22 +231,27 @@ export default function VocabQuestRPG({
       setInput({ x: 0, y: 0 });
     };
     const down = (event) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isTextEntry(event.target)) return;
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'a', 's', 'd'].includes(key)) {
         event.preventDefault();
         audioRef.current.unlock();
+        if (document.activeElement !== areaRef.current) areaRef.current?.focus({ preventScroll: true });
         keys.current.add(key);
         update();
       }
-      if (key === ' ' || key === 'e') {
+      if (key === 'e' || (isActivationKey(key) && !isNativeActivationTarget(event.target))) {
         event.preventDefault();
-        interactRef.current();
+        if (!event.repeat) interactRef.current();
+      }
+      if (key === 'm' && !event.repeat) {
+        event.preventDefault();
+        expandMap(true);
       }
     };
     const up = (event) => {
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-      keys.current.delete(key);
-      update();
+      if (keys.current.delete(key)) update();
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
@@ -252,7 +262,7 @@ export default function VocabQuestRPG({
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', stop);
     };
-  }, [phase, paused]);
+  }, [phase, paused, expandMap]);
 
   useEffect(() => {
     if (phase !== 'playing' || paused || (!input.x && !input.y)) {
@@ -560,7 +570,7 @@ export default function VocabQuestRPG({
   }
 
   const camera = cameraFor(player, viewport, mapTheme.world);
-  return <div ref={areaRef} className="fixed inset-0 z-[90] h-[100dvh] w-full touch-none overflow-hidden bg-emerald-900">
+  return <div ref={areaRef} tabIndex={-1} className="fixed inset-0 z-[90] h-[100dvh] w-full touch-none overflow-hidden bg-emerald-900 outline-none">
     <LearningXpToast feedback={xpFeedback} />
     <RPGMap
       mapTheme={mapTheme}
