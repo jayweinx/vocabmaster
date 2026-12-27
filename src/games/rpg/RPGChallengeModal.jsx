@@ -6,6 +6,7 @@ import { correctAnswerText } from './rpgHelpers';
 import RPGSprite from './RPGSprite';
 import { optionCorrectForWord } from '../../services/verifiedChallengeHelpers';
 import { questCharacter } from './questCharacters';
+import { answerShortcutIndex, focusDialog, handleRpgDialogKeyDown } from './rpgKeyboard';
 
 const shuffle = (items) => [...items].sort(() => Math.random() - 0.5);
 
@@ -15,6 +16,8 @@ export default function RPGChallengeModal({ challenge, words, onDone, onListen, 
   const [matches, setMatches] = useState({});
   const [finished, setFinished] = useState(false);
   const timerRef = useRef(null);
+  const dialogRef = useRef(null);
+  const finishedRef = useRef(false);
   const target = challenge.word;
   const lines = getSentenceBuilderMeaningLines(target);
   const presentation = questCharacter(challenge,theme);
@@ -26,6 +29,10 @@ export default function RPGChallengeModal({ challenge, words, onDone, onListen, 
   const shownLines = verifiedChallenge?.prompt ? getSentenceBuilderMeaningLines(verifiedChallenge.prompt) : lines;
 
   useEffect(() => {
+    focusDialog(dialogRef.current, challengeLoading ? null : '[data-rpg-answer], select, [data-sentence-bank-tile]');
+  }, [challengeLoading]);
+
+  useEffect(() => {
     const audioTimer = challenge.mode === 'AUDIO_TO_MEANING' ? setTimeout(() => onListen(target.word), 250) : null;
     return () => {
       if (audioTimer) clearTimeout(audioTimer);
@@ -34,7 +41,9 @@ export default function RPGChallengeModal({ challenge, words, onDone, onListen, 
   }, [challenge.mode, onListen, target.word]);
 
   const finish = (correct, answerDetails, actualAnswer) => {
-    if (finished) return;
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    focusDialog(dialogRef.current);
     setFinished(true);
     setFeedback(correct);
     onFeedback?.(correct);
@@ -45,7 +54,16 @@ export default function RPGChallengeModal({ challenge, words, onDone, onListen, 
     ? optionCorrectForWord(option, target, verifiedChallenge.question_type)
     : option.id === target.id;
 
-  return <div role="dialog" aria-modal="true" aria-label={presentation.type} className="absolute inset-0 z-50 flex items-end justify-center overflow-hidden bg-slate-950/70 p-3 backdrop-blur-sm sm:items-center sm:p-5">
+  const multipleChoice = challenge.mode !== 'MATCH' && challenge.mode !== 'SENTENCE_BUILDER';
+  const onDialogKeyDown = event => {
+    if (handleRpgDialogKeyDown(event, dialogRef.current) || challengeLoading || finishedRef.current || !multipleChoice) return;
+    const index = answerShortcutIndex(event, shownOptions.length);
+    if (index < 0) return;
+    const button = dialogRef.current?.querySelectorAll('[data-rpg-answer]')[index];
+    if (button && !button.disabled) { event.preventDefault(); button.click(); }
+  };
+
+  return <div ref={dialogRef} tabIndex={-1} onKeyDown={onDialogKeyDown} role="dialog" aria-modal="true" aria-label={presentation.type} className="absolute inset-0 z-50 flex items-end justify-center overflow-hidden bg-slate-950/70 p-3 backdrop-blur-sm sm:items-center sm:p-5">
     <div className="max-h-[92%] w-full max-w-3xl overflow-y-auto rounded-[1.75rem] border-4 border-amber-200 bg-amber-50 p-4 shadow-2xl sm:p-7">
       <header className="flex items-center gap-3 border-b border-amber-200 pb-4">
         <div className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-2xl border-2 border-amber-200 bg-white shadow-inner">
@@ -55,13 +73,14 @@ export default function RPGChallengeModal({ challenge, words, onDone, onListen, 
           <p className="text-xs font-black uppercase tracking-[0.2em] text-indigo-600">{presentation.type}</p>
           <h2 className="mt-1 truncate text-xl font-black text-slate-900 sm:text-2xl">{presentation.title}</h2>
           <p className="mt-1 text-xs font-semibold text-slate-500">Answer to continue your adventure.</p>
+          <p className="mt-1 hidden text-xs text-slate-500 sm:block">{challenge.mode === 'MATCH' || challenge.mode === 'SENTENCE_BUILDER' ? 'Tab to choose · Enter to activate' : '1–4 to answer · Tab / Enter to select'}</p>
         </div>
       </header>
 
       {learningEnabled && <p role="status" className="mt-3 text-center text-xs font-bold text-indigo-600">{challengeLoading ? 'Preparing verified XP…' : verifiedChallenge ? 'Verified XP challenge' : 'Practice only · verified XP unavailable'}</p>}
 
       <div className="mt-5">
-        {challengeLoading ? <p className="rounded-xl bg-indigo-50 p-6 text-center font-bold text-indigo-600">Preparing question…</p> : challenge.mode === 'SENTENCE_BUILDER' ? <SentenceBuilderQuestion word={target} feedback={feedback} onListen={() => onListen(target.word)} onCheck={(correct, text) => finish(correct, null, text)} challengeTiles={verifiedChallenge?.options} /> : <>
+        {challengeLoading ? <p className="rounded-xl bg-indigo-50 p-6 text-center font-bold text-indigo-600">Preparing question…</p> : challenge.mode === 'SENTENCE_BUILDER' ? <SentenceBuilderQuestion word={target} feedback={feedback} onListen={() => onListen(target.word)} onCheck={(correct, text) => finish(correct, null, text)} challengeTiles={verifiedChallenge?.options} keyboardNavigation /> : <>
           {challenge.mode === 'AUDIO_TO_MEANING' ? <div className="text-center">
             <p className="text-sm font-bold text-slate-600">Listen carefully, then choose the meaning.</p>
             <button type="button" onClick={() => onListen(target.word)} aria-label="Play vocabulary audio" className="mt-4 inline-flex min-h-12 items-center gap-2 rounded-2xl bg-indigo-600 px-6 py-3 font-black text-white shadow-lg hover:bg-indigo-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300">
@@ -83,11 +102,11 @@ export default function RPGChallengeModal({ challenge, words, onDone, onListen, 
             </label>)}
             <button type="button" disabled={finished || Object.keys(matches).length !== pairWords.length} onClick={() => { const details = pairWords.map(word => { const option = shownMatchMeanings.find(item => (item.token || item.id) === matches[word.id]); return { wordId: word.id, correct: verifiedChallenge ? optionCorrectForWord(option, word, 'WORD_TO_MEANING') : matches[word.id] === word.id }; }); finish(details.every(item => item.correct), details, matches); }} className="min-h-12 w-full rounded-2xl bg-indigo-600 p-3 font-black text-white shadow-lg hover:bg-indigo-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300 disabled:cursor-not-allowed disabled:opacity-40">Check matches</button>
           </div> : <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {shownOptions.map((word) => {
+            {shownOptions.map((word, index) => {
               const token = word.token || word.id;
               const chosen = selected === token;
               const answerClass = chosen ? (optionIsCorrect(word) ? 'border-emerald-500 bg-emerald-50 text-emerald-900' : 'border-rose-400 bg-rose-50 text-rose-900') : 'border-indigo-100 bg-white text-slate-800 hover:border-indigo-400';
-              return <button key={token} type="button" disabled={Boolean(selected) || feedback !== null} onClick={() => { setSelected(token); finish(optionIsCorrect(word), null, token); }} className={`min-h-14 break-words rounded-2xl border-2 p-3 font-bold leading-snug shadow-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300 disabled:cursor-default ${answerClass}`}>{optionText(word)}</button>;
+              return <button key={token} data-rpg-answer type="button" disabled={Boolean(selected) || feedback !== null} onClick={() => { setSelected(token); finish(optionIsCorrect(word), null, token); }} className={`min-h-14 break-words rounded-2xl border-2 p-3 font-bold leading-snug shadow-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300 disabled:cursor-default ${answerClass}`}><kbd className="mr-2 hidden rounded bg-indigo-100 px-1.5 py-0.5 text-xs text-indigo-700 sm:inline">{index + 1}</kbd>{optionText(word)}</button>;
             })}
           </div>}
 

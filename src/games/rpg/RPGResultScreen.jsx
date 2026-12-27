@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   CheckCircle2,
   CircleDollarSign,
@@ -15,6 +15,8 @@ import {
 import RPGSprite from './RPGSprite';
 
 export default function RPGResultScreen({ phase, result, sessionXp = 0, learningEnabled = false, mapName, leaguePanel, onPlayAgain, onChangeWords, onBack }) {
+  const againRef = useRef(null);
+  useEffect(() => { againRef.current?.focus({ preventScroll: true }); }, []);
   const completed = phase === 'result';
   const items = [
     { label: 'Game Score', value: result.score, Icon: Star },
@@ -49,7 +51,7 @@ export default function RPGResultScreen({ phase, result, sessionXp = 0, learning
 
       {leaguePanel&&<div className="mt-6">{leaguePanel}</div>}
       <div className="mt-6 grid gap-3 sm:grid-cols-3">
-        <button type="button" onClick={onPlayAgain} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-4 py-3 font-black text-white shadow-lg hover:bg-indigo-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300">
+        <button ref={againRef} type="button" onClick={onPlayAgain} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-4 py-3 font-black text-white shadow-lg hover:bg-indigo-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300">
           <RotateCcw size={20} aria-hidden="true" /> {completed ? 'Play Again' : 'Retry Level'}
         </button>
         <button type="button" onClick={onChangeWords} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-indigo-100 px-4 py-3 font-black text-indigo-800 hover:bg-indigo-200 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300">
