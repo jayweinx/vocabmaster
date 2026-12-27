@@ -6,7 +6,7 @@ import { correctAnswerText } from './rpgHelpers';
 import RPGSprite from './RPGSprite';
 import { optionCorrectForWord } from '../../services/verifiedChallengeHelpers';
 import { questCharacter } from './questCharacters';
-import { answerShortcutIndex, focusDialog, handleRpgDialogKeyDown } from './rpgKeyboard';
+import { answerShortcutIndex, focusDialog, handleRpgDialogKeyDown, moveRpgAnswerFocus } from './rpgKeyboard';
 
 const shuffle = (items) => [...items].sort(() => Math.random() - 0.5);
 
@@ -57,6 +57,7 @@ export default function RPGChallengeModal({ challenge, words, onDone, onListen, 
   const multipleChoice = challenge.mode !== 'MATCH' && challenge.mode !== 'SENTENCE_BUILDER';
   const onDialogKeyDown = event => {
     if (handleRpgDialogKeyDown(event, dialogRef.current) || challengeLoading || finishedRef.current || !multipleChoice) return;
+    if (moveRpgAnswerFocus(event, dialogRef.current)) return;
     const index = answerShortcutIndex(event, shownOptions.length);
     if (index < 0) return;
     const button = dialogRef.current?.querySelectorAll('[data-rpg-answer]')[index];
@@ -73,7 +74,7 @@ export default function RPGChallengeModal({ challenge, words, onDone, onListen, 
           <p className="text-xs font-black uppercase tracking-[0.2em] text-indigo-600">{presentation.type}</p>
           <h2 className="mt-1 truncate text-xl font-black text-slate-900 sm:text-2xl">{presentation.title}</h2>
           <p className="mt-1 text-xs font-semibold text-slate-500">Answer to continue your adventure.</p>
-          <p className="mt-1 hidden text-xs text-slate-500 sm:block">{challenge.mode === 'MATCH' || challenge.mode === 'SENTENCE_BUILDER' ? 'Tab to choose · Enter to activate' : '1–4 to answer · Tab / Enter to select'}</p>
+          <p className="mt-1 hidden text-xs text-slate-500 sm:block">{challenge.mode === 'MATCH' || challenge.mode === 'SENTENCE_BUILDER' ? 'Tab to choose · Enter to activate' : '↑ ↓ ← → to move · Enter / Space to confirm · 1–4 shortcuts'}</p>
         </div>
       </header>
 
@@ -106,7 +107,7 @@ export default function RPGChallengeModal({ challenge, words, onDone, onListen, 
               const token = word.token || word.id;
               const chosen = selected === token;
               const answerClass = chosen ? (optionIsCorrect(word) ? 'border-emerald-500 bg-emerald-50 text-emerald-900' : 'border-rose-400 bg-rose-50 text-rose-900') : 'border-indigo-100 bg-white text-slate-800 hover:border-indigo-400';
-              return <button key={token} data-rpg-answer type="button" disabled={Boolean(selected) || feedback !== null} onClick={() => { setSelected(token); finish(optionIsCorrect(word), null, token); }} className={`min-h-14 break-words rounded-2xl border-2 p-3 font-bold leading-snug shadow-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300 disabled:cursor-default ${answerClass}`}><kbd className="mr-2 hidden rounded bg-indigo-100 px-1.5 py-0.5 text-xs text-indigo-700 sm:inline">{index + 1}</kbd>{optionText(word)}</button>;
+              return <button key={token} data-rpg-answer type="button" disabled={Boolean(selected) || feedback !== null} onClick={() => { setSelected(token); finish(optionIsCorrect(word), null, token); }} className={`min-h-14 break-words rounded-2xl border-2 p-3 font-bold leading-snug shadow-sm focus:outline-none focus-visible:border-indigo-600 focus-visible:bg-indigo-50 focus-visible:ring-4 focus-visible:ring-indigo-400 disabled:cursor-default ${answerClass}`}><kbd className="mr-2 hidden rounded bg-indigo-100 px-1.5 py-0.5 text-xs text-indigo-700 sm:inline">{index + 1}</kbd>{optionText(word)}</button>;
             })}
           </div>}
 
